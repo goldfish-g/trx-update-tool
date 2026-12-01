@@ -183,6 +183,44 @@ function renameSettings(gameflow: AnyObj): number {
     return renamed;
 }
 
+/**
+ * The touch controls' settings, and the input device the game's prompts and
+ * controls page follow (backend), which touch takes over. A builder plays
+ * with a keyboard or a pad and may hide or enforce these with everything
+ * else, but on a phone or a tablet the touch controls are the only controls
+ * there are, so they always stay the player's.
+ */
+const TOUCH_SETTINGS = new Set([
+    'enable_touch_controls', 'touch_opacity', 'touch_button_scale', 'touch_dpad_scale', 'touch_dpad_deadzone', 'touch_layout',
+    'backend',
+]);
+
+/** Whether a setting, by the name of its key or its full name (input.touch_opacity), belongs to the touch controls. */
+export function isTouchSetting(name: string): boolean {
+    return TOUCH_SETTINGS.has(name.replace(/^input\./, ''));
+}
+
+/**
+ * Takes the touch controls' settings out of those a game flow hides and
+ * enforces. Returns how many it took out.
+ */
+function freeTouchSettings(gameflow: AnyObj): number {
+    let freed = 0;
+    if (Array.isArray(gameflow.hidden_config)) {
+        const kept = gameflow.hidden_config.filter((name: unknown) => typeof name !== 'string' || !isTouchSetting(name));
+        freed += gameflow.hidden_config.length - kept.length;
+        gameflow.hidden_config = kept;
+    }
+    if (isObject(gameflow.enforced_config)) {
+        for (const key of Object.keys(gameflow.enforced_config)) {
+            if (!isTouchSetting(key)) continue;
+            delete gameflow.enforced_config[key];
+            freed++;
+        }
+    }
+    return freed;
+}
+
 function migrateGameflow(
     gameflow: AnyObj,
     release: number,
@@ -272,6 +310,8 @@ function migrateGameflow(
     // its current name.
     const renamed = renameSettings(gameflow);
     if (renamed > 0) notes.push(`Gave ${renamed} enforced setting${renamed === 1 ? '' : 's'} the name${renamed === 1 ? '' : 's'} TRX knows ${renamed === 1 ? 'it' : 'them'} by now.`);
+    const freed = freeTouchSettings(gameflow);
+    if (freed > 0) notes.push(`Left ${freed} touch control setting${freed === 1 ? '' : 's'} the game flow hid or enforced to the player, as on a phone or a tablet the touch controls are the only controls there are.`);
 
     // Objects named in sequences and item drops.
     const walkObjects = (node: unknown): void => {

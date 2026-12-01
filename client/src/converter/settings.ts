@@ -19,7 +19,7 @@
 // (modules/ui/settings/presets.lua), so a game whose archive changed any
 // keeps the whole set as it was, in games/<mod>/presets/.
 
-import { renameSettingKeys } from './datafiles.ts';
+import { isTouchSetting, renameSettingKeys } from './datafiles.ts';
 import { parseJSON5 } from './json5.ts';
 import { isStock } from './stock.ts';
 import type { MappedFile } from './types.ts';
@@ -119,6 +119,8 @@ export async function keepOwnPresets(files: MappedFile[], modDir: string): Promi
         const data = doc as AnyObj;
         if (typeof data.name_gs !== 'string' || typeof data.config !== 'object' || data.config === null) continue;
         renameSettingKeys(data.config);
+        // Applying a preset never takes the touch controls away (datafiles.ts).
+        for (const key of Object.keys(data.config)) if (isTouchSetting(key)) delete data.config[key];
         names.add(data.name_gs);
         files.push({ path: `${prefix}presets/${preset.path.split('/').pop()}`, data: encoder.encode(JSON.stringify(data, null, 4)) });
         kept++;
