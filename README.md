@@ -139,3 +139,8 @@ follow TRX's own files:
 ## License
 
 This project is part of the TRX ecosystem. See the main [TRX repository](https://github.com/LostArtefacts/TRX) for license details.
+
+## License
+
+Free software under the GNU General Public License, version 3: see
+[LICENSE](LICENSE).
