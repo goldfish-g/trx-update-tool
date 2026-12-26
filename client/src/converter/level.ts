@@ -905,97 +905,108 @@ export function renumberObject(data: Uint8Array, from: number, to: number): Uint
     return out;
 }
 
+/** A textured quad or triangle: its corners, then the number of its texture. */
+type Face = { at: number; corners: 4 | 3 };
+
+type LevelFaces = {
+    gameVersion: 1 | 2 | 3;
+    /** The first texture page: all pages in 8 bits, then, from Tomb Raider II on, all of them in 16. */
+    pagesAt: number;
+    pageCount: number;
+    /** Every textured face of the rooms and the object meshes. */
+    faces: Face[];
+    /** What follows the static objects: textures, sprites, cameras and the like. */
+    restAt: number;
+};
+
+/** The faces of a level file, for the functions below. It throws at a file it cannot read. */
+function readFaces(data: Uint8Array): LevelFaces | null {
+    const r = new Reader(data);
+    const game = gameOf(r.u32());
+    if (game === null) return null;
+    const faces: Face[] = [];
+    /** The textured quads and triangles, one list after the other. */
+    const collect = (): void => {
+        for (const corners of [4, 3] as const) {
+            for (let n = r.s16(); n > 0; n--) {
+                faces.push({ at: r.at, corners });
+                r.skip((corners + 1) * 2);
+            }
+        }
+    };
+
+    if (game !== 1) r.skip(1792); // palettes
+    const pagesAt = r.at + 4;
+    const pageCount = r.arr32(game === 1 ? TEXTURE_PAGE : TEXTURE_PAGE * 3);
+    r.skip(4);
+    const rooms = r.u16();
+    for (let i = 0; i < rooms; i++) {
+        r.skip(16);
+        const length = r.s32() * 2;
+        const end = r.at + length;
+        r.skip(r.s16() * (game === 1 ? 8 : 12)); // vertices
+        collect();
+        r.at = end;
+        r.arr16(32); // portals
+        const sizeZ = r.s16();
+        const sizeX = r.s16();
+        r.skip(sizeZ * sizeX * 8);
+        if (game === 1) {
+            r.skip(2);
+            r.arr16(18);
+            r.arr16(18);
+            r.skip(4);
+        } else if (game === 2) {
+            r.skip(6);
+            r.arr16(24);
+            r.arr16(20);
+            r.skip(4);
+        } else {
+            r.skip(4);
+            r.arr16(24);
+            r.arr16(20);
+            r.skip(7);
+        }
+    }
+    r.arr32(2); // floor data
+    const meshes = r.at + 4;
+    r.arr32(2); // object meshes
+    const pointers = new Set<number>();
+    for (let n = r.s32(); n > 0; n--) pointers.add(r.u32());
+    const afterMeshes = r.at;
+    for (const pointer of pointers) {
+        r.at = meshes + pointer + 10; // centre, collision radius
+        r.skip(r.s16() * 6); // vertices
+        const normals = r.s16();
+        r.skip(normals > 0 ? normals * 6 : -normals * 2); // normals, or shades
+        collect();
+    }
+    r.at = afterMeshes;
+    r.arr32(32); // animations
+    r.arr32(6); // animation changes
+    r.arr32(8); // animation ranges
+    r.arr32(2); // animation commands
+    r.arr32(4); // animation bones
+    r.arr32(2); // animation frames
+    r.arr32(18); // objects
+    r.arr32(32); // static objects
+    return { gameVersion: game, pagesAt, pageCount, faces, restAt: r.at };
+}
+
 /**
  * Folds up every face that names a texture the level does not have, in
  * place: all its corners move to its first, so that nothing of it is drawn.
  * Returns how many there were.
  */
 export function foldUntexturedFaces(data: Uint8Array): number {
-    const faces: { at: number; corners: number }[] = [];
+    let level: LevelFaces | null;
     let textures = 0;
     try {
+        level = readFaces(data);
+        if (level === null) return 0;
         const r = new Reader(data);
-        const game = gameOf(r.u32());
-        if (game === null) return 0;
-        /** The textured quads and triangles, one list after the other. */
-        const collect = (): void => {
-            for (const corners of [4, 3]) {
-                for (let n = r.s16(); n > 0; n--) {
-                    faces.push({ at: r.at, corners });
-                    r.skip((corners + 1) * 2);
-                }
-            }
-        };
-
-        if (game === 1) {
-            r.arr32(TEXTURE_PAGE);
-        } else {
-            r.skip(1792); // palettes
-            r.arr32(TEXTURE_PAGE * 3);
-        }
-        r.skip(4);
-        const rooms = r.u16();
-        for (let i = 0; i < rooms; i++) {
-            r.skip(16);
-            const length = r.s32() * 2;
-            const end = r.at + length;
-            r.skip(r.s16() * (game === 1 ? 8 : 12)); // vertices
-            collect();
-            r.at = end;
-            r.arr16(32); // portals
-            const sizeZ = r.s16();
-            const sizeX = r.s16();
-            r.skip(sizeZ * sizeX * 8);
-            if (game === 1) {
-                r.skip(2);
-                r.arr16(18);
-                r.arr16(18);
-                r.skip(4);
-            } else if (game === 2) {
-                r.skip(6);
-                r.arr16(24);
-                r.arr16(20);
-                r.skip(4);
-            } else {
-                r.skip(4);
-                r.arr16(24);
-                r.arr16(20);
-                r.skip(7);
-            }
-        }
-        r.arr32(2); // floor data
-        const meshes = r.at + 4;
-        r.arr32(2); // object meshes
-        const pointers = new Set<number>();
-        for (let n = r.s32(); n > 0; n--) pointers.add(r.u32());
-        const afterMeshes = r.at;
-        for (const pointer of pointers) {
-            r.at = meshes + pointer + 10; // centre, collision radius
-            r.skip(r.s16() * 6); // vertices
-            const normals = r.s16();
-            r.skip(normals > 0 ? normals * 6 : -normals * 2); // normals, or shades
-            collect();
-        }
-        r.at = afterMeshes;
-        r.arr32(32); // animations
-        r.arr32(6); // animation changes
-        r.arr32(8); // animation ranges
-        r.arr32(2); // animation commands
-        r.arr32(4); // animation bones
-        r.arr32(2); // animation frames
-        r.arr32(18); // objects
-        r.arr32(32); // static objects
-        if (game === 3) {
-            r.arr32(16); // sprite textures
-            r.arr32(8); // sprite sequences
-            r.arr32(16); // cameras
-            r.arr32(16); // sound sources
-            const boxes = r.s32();
-            r.skip(boxes * 8);
-            r.arr32(2); // overlaps
-            r.skip(boxes * 20); // zones
-            r.arr32(2); // animated textures
-        }
+        r.at = level.restAt;
+        if (level.gameVersion === 3) skipToTextures(r);
         textures = r.arr32(20);
     } catch {
         return 0;
@@ -1003,7 +1014,7 @@ export function foldUntexturedFaces(data: Uint8Array): number {
 
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let folded = 0;
-    for (const { at, corners } of faces) {
+    for (const { at, corners } of level.faces) {
         // The top bit marks a face with two sides.
         if ((view.getUint16(at + corners * 2, true) & 0x7fff) < textures) continue;
         const first = view.getUint16(at, true);
@@ -1012,4 +1023,209 @@ export function foldUntexturedFaces(data: Uint8Array): number {
         folded++;
     }
     return folded;
+}
+
+/**
+ * Reads on from the sprites of a Tomb Raider II or III level to behind its
+ * animated textures, where Tomb Raider III keeps the textures. Returns where
+ * the sprites start, and the textures that take turns.
+ */
+function skipToTextures(r: Reader): { sprites: Records; animated: number[][] } {
+    const sprites = records(r, 16);
+    r.arr32(8); // sprite sequences
+    r.arr32(16); // cameras
+    r.arr32(16); // sound sources
+    const boxes = r.s32();
+    r.skip(boxes * 8);
+    r.arr32(2); // overlaps
+    r.skip(boxes * 20); // zones
+    const words = r.s32();
+    const end = r.at + words * 2;
+    const animated: number[][] = [];
+    if (words > 0) {
+        for (let n = r.u16(); n > 0 && r.at < end; n--) {
+            const range: number[] = [];
+            for (let k = r.u16(); k >= 0 && r.at < end; k--) range.push(r.u16());
+            animated.push(range);
+        }
+    }
+    r.at = end;
+    r.skip(0);
+    return { sprites, animated };
+}
+
+type Records = { at: number; count: number };
+
+function records(r: Reader, size: number): Records {
+    const count = r.arr32(size);
+    return { at: r.at - count * size, count };
+}
+
+/** Whether a texel of a 16-bit page is empty: the top bit of its colour says it shows. */
+const SHOWS = 0x80;
+
+/**
+ * Paints the solid faces of a Tomb Raider II or III level whole.
+ *
+ * A texture says how its faces are drawn, solid or see-through, and the
+ * original programs looked for empty texels only in the see-through ones. On
+ * a solid face an empty texel showed the colour it holds, mostly black. TRX
+ * leaves every empty texel out, so such a face gets holes there.
+ *
+ * So the empty texels of solid textures are marked as showing. Where a
+ * see-through texture or a sprite has the same texels, and needs them empty,
+ * the solid ones move to a copy of their page. Returns the level and how many
+ * textures it was about, or null where there is nothing to do.
+ */
+export function paintSolidTextures(data: Uint8Array): { data: Uint8Array; textures: number; pages: number } | null {
+    let level: LevelFaces | null;
+    let textures: Records;
+    let sprites: Records;
+    let animated: number[][];
+    try {
+        level = readFaces(data);
+        if (level === null || level.gameVersion === 1) return null;
+        const r = new Reader(data);
+        r.at = level.restAt;
+        if (level.gameVersion === 2) {
+            textures = records(r, 20);
+            ({ sprites, animated } = skipToTextures(r));
+        } else {
+            ({ sprites, animated } = skipToTextures(r));
+            textures = records(r, 20);
+        }
+    } catch {
+        return null;
+    }
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+
+    // The textures faces show, with three corners or four, and the ones that
+    // take turns with them.
+    const uses = [new Set<number>(), new Set<number>()];
+    for (const { at, corners } of level.faces) uses[corners - 3].add(view.getUint16(at + corners * 2, true) & 0x7fff);
+    for (const use of uses) {
+        for (const range of animated) {
+            if (range.some((texture) => use.has(texture))) for (const texture of range) use.add(texture);
+        }
+    }
+
+    const { pagesAt, pageCount } = level;
+    const texels = pagesAt + pageCount * TEXTURE_PAGE;
+    const isEmpty = (texel: number): boolean => (data[texels + texel * 2 + 1] & SHOWS) === 0;
+    const seeThrough = new Uint8Array(pageCount * TEXTURE_PAGE);
+    const solid: { at: number; page: number; areas: Area[] }[] = [];
+    for (let i = 0; i < textures.count; i++) {
+        const at = textures.at + i * 20;
+        const page = view.getUint16(at + 2, true);
+        const areas = [3, 4].filter((corners) => uses[corners - 3].has(i)).map((corners) => textureArea(view, at, corners));
+        if (page >= pageCount || areas.length === 0) continue;
+        if (view.getUint16(at, true) === 0) solid.push({ at, page, areas });
+        else for (const area of areas) eachTexel(area, 1, (texel) => { seeThrough[page * TEXTURE_PAGE + texel] = 1; });
+    }
+    for (let i = 0; i < sprites.count; i++) {
+        const at = sprites.at + i * 16;
+        const page = view.getUint16(at, true);
+        if (page >= pageCount) continue;
+        const [left, top] = [data[at + 2], data[at + 3]];
+        const right = Math.min(256, left + ((view.getUint16(at + 4, true) + 255) >> 8));
+        const bottom = Math.min(256, top + ((view.getUint16(at + 6, true) + 255) >> 8));
+        for (let y = top; y < bottom; y++) seeThrough.fill(1, page * TEXTURE_PAGE + y * 256 + left, page * TEXTURE_PAGE + y * 256 + right);
+    }
+
+    const paint = new Set<number>();
+    const copies = new Map<number, number>();
+    const moves: { at: number; page: number }[] = [];
+    let painted = 0;
+    for (const { at, page, areas } of solid) {
+        let holes = 0;
+        let shared = false;
+        for (const area of areas) {
+            eachTexel(area, 0, (texel) => {
+                if (!isEmpty(page * TEXTURE_PAGE + texel)) return;
+                holes++;
+                shared ||= seeThrough[page * TEXTURE_PAGE + texel] === 1;
+            });
+        }
+        if (holes === 0) continue;
+        painted++;
+        if (shared) {
+            if (!copies.has(page)) copies.set(page, pageCount + copies.size);
+            moves.push({ at, page: copies.get(page)! });
+            continue;
+        }
+        // One texel more around it, as the filter blends its edge with those.
+        for (const area of areas) {
+            eachTexel(area, 1, (texel) => {
+                const i = page * TEXTURE_PAGE + texel;
+                if (isEmpty(i) && seeThrough[i] === 0) paint.add(i);
+            });
+        }
+    }
+    if (painted === 0) return null;
+
+    const extra = copies.size * TEXTURE_PAGE;
+    const out = new Uint8Array(data.length + extra * 3);
+    const after = texels + pageCount * TEXTURE_PAGE * 2;
+    out.set(data.subarray(0, texels));
+    out.set(data.subarray(texels, after), texels + extra);
+    out.set(data.subarray(after), after + extra * 3);
+    for (const texel of paint) out[texels + extra + texel * 2 + 1] |= SHOWS;
+    for (const [page, copy] of copies) {
+        out.set(data.subarray(pagesAt + page * TEXTURE_PAGE, pagesAt + (page + 1) * TEXTURE_PAGE), pagesAt + copy * TEXTURE_PAGE);
+        const to = texels + extra + copy * TEXTURE_PAGE * 2;
+        out.set(data.subarray(texels + page * TEXTURE_PAGE * 2, texels + (page + 1) * TEXTURE_PAGE * 2), to);
+        for (let i = 1; i < TEXTURE_PAGE * 2; i += 2) out[to + i] |= SHOWS;
+    }
+    const outView = new DataView(out.buffer);
+    outView.setInt32(pagesAt - 4, pageCount + copies.size, true);
+    for (const { at, page } of moves) outView.setUint16(at + extra * 3 + 2, page, true);
+    return { data: out, textures: painted, pages: copies.size };
+}
+
+/** The part of its page a texture shows: a rectangle, or the polygon in it. */
+type Area = { left: number; top: number; right: number; bottom: number; corners: [number, number][] | null };
+
+function textureArea(view: DataView, at: number, count: number): Area {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const corners: [number, number][] = [];
+    for (let i = 0; i < count; i++) {
+        // A corner names a texel, and in its low byte which side of it.
+        const u = view.getUint16(at + 4 + i * 4, true);
+        const v = view.getUint16(at + 6 + i * 4, true);
+        xs.push(u >> 8);
+        ys.push(v >> 8);
+        corners.push([(u >> 8) + ((u >> 7) & 1), (v >> 8) + ((v >> 7) & 1)]);
+    }
+    const area = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+    const upright = corners.every(([x, y], i) => {
+        const [nextX, nextY] = corners[(i + 1) % count];
+        return x === nextX || y === nextY;
+    });
+    if (upright) return { ...area, corners: null };
+    // Turned one way at every corner, or the test below does not hold.
+    let turn = 0;
+    for (let i = 0; i < count; i++) {
+        const [[ax, ay], [bx, by], [cx, cy]] = [corners[i], corners[(i + 1) % count], corners[(i + 2) % count]];
+        const cross = Math.sign((bx - ax) * (cy - by) - (by - ay) * (cx - bx));
+        if (cross === 0) continue;
+        if (turn !== 0 && cross !== turn) return { ...area, corners: null };
+        turn = cross;
+    }
+    return { ...area, corners: turn < 0 ? corners.reverse() : corners };
+}
+
+/** Every texel of an area, and those up to `margin` texels around it, by its place in the page. */
+function eachTexel(area: Area, margin: number, visit: (texel: number) => void): void {
+    const edges = area.corners?.map(([x, y], i, all) => {
+        const [nextX, nextY] = all[(i + 1) % all.length];
+        const length = Math.hypot(nextX - x, nextY - y) || 1;
+        return { x, y, dx: (nextX - x) / length, dy: (nextY - y) / length };
+    }) ?? [];
+    for (let y = Math.max(0, area.top - margin); y <= Math.min(255, area.bottom + margin); y++) {
+        for (let x = Math.max(0, area.left - margin); x <= Math.min(255, area.right + margin); x++) {
+            const inside = edges.every((edge) => edge.dx * (y + 0.5 - edge.y) - edge.dy * (x + 0.5 - edge.x) >= -margin - 0.01);
+            if (inside) visit(y * 256 + x);
+        }
+    }
 }
