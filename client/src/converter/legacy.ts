@@ -15,7 +15,7 @@ import { recordedEngine, trxRelease } from './engine.ts';
 import { injectLevelDefaultOutfit, addOutfitLabel } from './gameflow.ts';
 import { parseJSON5 } from './json5.ts';
 import { LEGACY_STRING_IDS } from './legacy.generated.ts';
-import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, type LevelObject, type LevelObjects } from './level.ts';
+import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, shareMeshes, type LevelObject, type LevelObjects } from './level.ts';
 import { CURRENT_RELEASE } from './lua.ts';
 import { currentInjectionName, stockInjections } from './stock.ts';
 import { tr2RealTrack } from './tombpc.ts';
@@ -817,11 +817,18 @@ function dressAsLevels(files: MappedFile[], byPath: Map<string, MappedFile>, wri
     for (const level of [...levels, ...cutscenes]) {
         if (level.type === 'dummy' || level.type === 'current' || typeof level.path !== 'string') continue;
         const file = byPath.get(prefix + 'levels/' + level.path) ?? byPath.get(prefix + 'cuts/' + level.path);
-        const changed = file ? withGunsObject(file.data, gameVersion) : null;
-        if (file && changed) {
+        if (!file) continue;
+        const changed = withGunsObject(file.data, gameVersion);
+        if (changed) {
             file.data = changed;
             armed++;
         }
+        // tomb3.exe drew her from lara_skin where a level has it, as every
+        // level of its own does; the lara object holds one stand-in mesh in
+        // all its places there. TRX turns to the skin as well, but only once
+        // it has dressed her, so the outfit would show the stand-ins.
+        const skinned = gameVersion === 3 ? shareMeshes(file.data, LARA_SKIN_SLOT, 0) : null;
+        if (skinned) file.data = skinned;
     }
 
     // TRX dresses her only where its outfit objects are, lara_outfits.bin.
