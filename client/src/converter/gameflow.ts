@@ -520,6 +520,11 @@ async function buildGameflow(
         const entry: AnyObj = JSON.parse(JSON.stringify(templateLevel));
         entry.path = filename;
         entry.lara_outfit = defaultOutfit;
+        // On a PC the game's own script plays such a level, and its third one, Bartoli's
+        // Hideout, is the only one that script gives a sunset.
+        if (gameVersion === 2 && filename.toLowerCase() === 'venice.tr2') {
+            entry.sequence.unshift({ type: 'enable_sunset' });
+        }
         if (HOME_LEVELS[filename.toLowerCase()]) {
             entry.type = 'gym';
         }
