@@ -23,6 +23,25 @@ const HOME_LEVELS: Record<string, boolean> = {
     'house.tr2': true,
 };
 
+// The levels tombati.exe and Unfinished Business play, in the order the
+// programs have built in. Their games have no script that says it.
+const TR1_LEVELS = [
+    'gym', 'level1', 'level2', 'level3a', 'level3b', 'level4', 'level5', 'level6', 'level7a', 'level7b',
+    'level8a', 'level8b', 'level8c', 'level10a', 'level10b', 'level10c', 'egypt', 'cat', 'end', 'end2',
+];
+
+/** The levels of a TR1 game without a script in the order the original program plays them, any others after them. */
+function orderTR1Levels(names: string[]): string[] {
+    const place = (name: string): number => {
+        const index = TR1_LEVELS.indexOf(name.replace(/\.[^.]+$/, '').toLowerCase());
+        return index < 0 ? TR1_LEVELS.length : index;
+    };
+    // Its cutscenes are files beside the levels. The program plays them after
+    // a level of its own choosing, never as levels. They are left out: the
+    // builders who changed one made it a scene that ends at once.
+    return names.filter((name) => !/^cut[1-4]\.phd$/i.test(name)).sort((a, b) => place(a) - place(b));
+}
+
 // The name TRX knows an injection by: no directory, and its current name.
 function currentInjection(path: string): string {
     return currentInjectionName(path.split('/').pop()!);
@@ -473,7 +492,7 @@ async function buildGameflow(
     const templateLevel = gameflow.levels[0];
 
     const levelPrefix = modPrefix + 'levels/';
-    const levelFiles: string[] = [];
+    let levelFiles: string[] = [];
     let titleFile: string | null = null;
     for (let i = 0; i < result.length; i++) {
         if (result[i].path.indexOf(levelPrefix) === 0) {
@@ -487,6 +506,7 @@ async function buildGameflow(
         }
     }
     levelFiles.sort();
+    if (gameVersion === 1) levelFiles = orderTR1Levels(levelFiles);
 
     gameflow.title = {
         path: titleFile || levelFiles[0] || 'PLACEHOLDER',
@@ -500,6 +520,11 @@ async function buildGameflow(
         const entry: AnyObj = JSON.parse(JSON.stringify(templateLevel));
         entry.path = filename;
         entry.lara_outfit = defaultOutfit;
+        // On a PC the game's own script plays such a level, and its third one, Bartoli's
+        // Hideout, is the only one that script gives a sunset.
+        if (gameVersion === 2 && filename.toLowerCase() === 'venice.tr2') {
+            entry.sequence.unshift({ type: 'enable_sunset' });
+        }
         if (HOME_LEVELS[filename.toLowerCase()]) {
             entry.type = 'gym';
         }

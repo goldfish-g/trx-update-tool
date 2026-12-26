@@ -561,6 +561,8 @@ export type LevelObjects = {
     /** Byte offsets of each table's count, and of the byte after its last record. */
     meshPointersAt: number;
     meshPointersEnd: number;
+    /** Byte offset of the animation table's count. */
+    animationsAt: number;
     boneCount: number;
     bonesAt: number;
     bonesEnd: number;
@@ -571,6 +573,40 @@ export type LevelObjects = {
     objectsEnd: number;
     objects: LevelObject[];
 };
+
+/** How a room of Tomb Raider II is lit: at sunset, getting darker or brighter over 20 minutes. */
+const SUNSET_ROOM = 3;
+
+/**
+ * Lights the sunset rooms of a Tomb Raider II level like any other, in place.
+ * Returns how many there were.
+ */
+export function endSunset(data: Uint8Array): number {
+    const rooms: number[] = [];
+    try {
+        const r = new Reader(data);
+        if (gameOf(r.u32()) !== 2) return 0;
+        r.skip(1792);
+        r.arr32(TEXTURE_PAGE * 3);
+        r.skip(4);
+        for (let n = r.u16(); n > 0; n--) {
+            r.skip(16);
+            r.arr32(2);
+            r.arr16(32);
+            const sizeZ = r.s16();
+            const sizeX = r.s16();
+            r.skip(sizeZ * sizeX * 8 + 4);
+            if (r.s16() === SUNSET_ROOM) rooms.push(r.at - 2);
+            r.arr16(24);
+            r.arr16(20);
+            r.skip(4);
+        }
+    } catch {
+        return 0;
+    }
+    for (const at of rooms) data.fill(0, at, at + 2);
+    return rooms.length;
+}
 
 /** The level's object records and the tables around them, or null for a file it cannot read. */
 export function readLevelObjects(data: Uint8Array): LevelObjects | null {
@@ -622,6 +658,7 @@ export function readLevelObjects(data: Uint8Array): LevelObjects | null {
         for (let i = 0; i < pointerCount; i++) meshPointers.push(r.u32());
         const meshPointersEnd = r.at;
 
+        const animationsAt = r.at;
         r.arr32(32); // animations
         r.arr32(6); // animation changes
         r.arr32(8); // animation ranges
@@ -655,6 +692,7 @@ export function readLevelObjects(data: Uint8Array): LevelObjects | null {
             meshPointers,
             meshPointersAt,
             meshPointersEnd,
+            animationsAt,
             boneCount,
             bonesAt,
             bonesEnd,
@@ -746,6 +784,65 @@ export function blackenSkyFloor(data: Uint8Array, floorFirst: boolean): boolean 
         return changed;
     }
     return changed;
+}
+
+/**
+ * Moves the colours TRX cannot tell of the plain faces of a level's meshes, in
+ * place. In Tomb Raider II and III a face names one of 256 colours, and TRX
+ * takes the upper half of them for a colour of the lower half on a face with
+ * two sides. Such a colour moves to an entry of the lower half no face uses,
+ * or, where there is none left, to the entry nearest to it. In Tomb Raider I
+ * the original program goes by the low byte, and TRX by the whole number.
+ * Returns how many faces there were.
+ */
+export function lowerPlainColours(data: Uint8Array): number {
+    const level = readLevelObjects(data);
+    if (level === null) return 0;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const colours: number[] = []; // where each plain face has its colour
+    for (const pointer of new Set(level.meshPointers)) {
+        try {
+            let at = level.meshDataStart + pointer;
+            if (at + meshLength(view, at) > level.meshDataEnd) continue;
+            at += 10; // centre, collision radius
+            at += view.getInt16(at, true) * 6 + 2; // vertices
+            const normals = view.getInt16(at, true);
+            at += (normals > 0 ? normals * 6 : -normals * 2) + 2; // normals, or shades
+            for (const corners of [4, 3]) at += view.getInt16(at, true) * (corners + 1) * 2 + 2; // the textured faces
+            for (const corners of [4, 3]) {
+                const count = view.getInt16(at, true);
+                for (let i = 0; i < count; i++) colours.push(at + 2 + i * (corners + 1) * 2 + corners * 2);
+                at += count * (corners + 1) * 2 + 2;
+            }
+        } catch {
+            // A mesh outside the file, which no engine draws.
+        }
+    }
+    if (level.gameVersion === 1) {
+        const high = colours.filter((at) => view.getUint16(at, true) > 255);
+        for (const at of high) view.setUint16(at, view.getUint16(at, true) & 255, true);
+        return high.length;
+    }
+
+    const entryOf = (at: number): number => view.getUint16(at, true) >> 8;
+    const upper = colours.filter((at) => entryOf(at) > 127);
+    const used = new Set(colours.map(entryOf));
+    const colour = (entry: number): Uint8Array => data.subarray(PALETTE_16_AT + entry * 4, PALETTE_16_AT + entry * 4 + 3);
+    const distance = (a: number, b: number): number => colour(a).reduce((sum, channel, i) => sum + (channel - colour(b)[i]) ** 2, 0);
+    const lower = Array.from({ length: 128 }, (_, entry) => entry);
+    const moved = new Map<number, number>();
+    for (const entry of new Set(upper.map(entryOf))) {
+        let to = lower.reduce((best, other) => (distance(other, entry) < distance(best, entry) ? other : best));
+        const free = lower.find((other) => other > 0 && !used.has(other));
+        if (distance(to, entry) > 0 && free !== undefined) {
+            colour(free).set(colour(entry));
+            to = free;
+        }
+        used.add(to);
+        moved.set(entry, to);
+    }
+    for (const at of upper) view.setUint16(at, (moved.get(entryOf(at))! << 8) | (view.getUint16(at, true) & 255), true);
+    return upper.length;
 }
 
 /** Where a bone of an object puts the mesh after it, from the mesh its parent is. */
@@ -916,6 +1013,37 @@ export function shareMeshes(data: Uint8Array, from: number, to: number): Uint8Ar
     const out = data.slice();
     // A record is 18 bytes, after the table's count: its slot, its number of meshes, its first mesh.
     new DataView(out.buffer).setUint16(level.objectsAt + 4 + at * 18 + 6, source.firstMesh, true);
+    return out;
+}
+
+/**
+ * The level with a frame for its last animation, or null when that has one:
+ * an object whose first animation it is has none to be drawn with otherwise.
+ * The frame leaves the object where it is, not turned. Tomb Raider I counts
+ * an animation's frames another way, and is left alone.
+ */
+export function addLastFrame(data: Uint8Array): Uint8Array | null {
+    const level = readLevelObjects(data);
+    if (level === null || level.gameVersion === 1) return null;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const last = view.getUint32(level.animationsAt, true) - 1;
+    // An animation is 32 bytes, after the table's count: where its frames start, in bytes, then its speed and the length of a frame, in words.
+    const at = level.animationsAt + 4 + last * 32;
+    if (last < 0 || view.getUint32(at, true) !== level.framesEnd - level.framesStart) return null;
+    // An object's record has its first animation 16 bytes in.
+    const object = level.objects.find((_, index) => view.getInt16(level.objectsAt + 4 + index * 18 + 16, true) === last);
+    if (object === undefined) return null;
+    // A frame is a box, a place and a turn for each mesh, in one word when it is about a single axis.
+    const words = Math.max(view.getUint8(at + 5), 9 + object.meshCount);
+    const frame = new Uint8Array(words * 2);
+    for (let mesh = 0; mesh < object.meshCount; mesh++) new DataView(frame.buffer).setUint16((9 + mesh) * 2, 0x4000, true);
+    const out = new Uint8Array(data.length + frame.length);
+    out.set(data.subarray(0, level.framesEnd));
+    out.set(frame, level.framesEnd);
+    out.set(data.subarray(level.framesEnd), level.framesEnd + frame.length);
+    const written = new DataView(out.buffer);
+    written.setUint8(at + 5, words);
+    written.setUint32(level.framesStart - 4, (level.framesEnd - level.framesStart) / 2 + words, true);
     return out;
 }
 
