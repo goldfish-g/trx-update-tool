@@ -574,6 +574,40 @@ export type LevelObjects = {
     objects: LevelObject[];
 };
 
+/** How a room of Tomb Raider II is lit: at sunset, getting darker or brighter over 20 minutes. */
+const SUNSET_ROOM = 3;
+
+/**
+ * Lights the sunset rooms of a Tomb Raider II level like any other, in place.
+ * Returns how many there were.
+ */
+export function endSunset(data: Uint8Array): number {
+    const rooms: number[] = [];
+    try {
+        const r = new Reader(data);
+        if (gameOf(r.u32()) !== 2) return 0;
+        r.skip(1792);
+        r.arr32(TEXTURE_PAGE * 3);
+        r.skip(4);
+        for (let n = r.u16(); n > 0; n--) {
+            r.skip(16);
+            r.arr32(2);
+            r.arr16(32);
+            const sizeZ = r.s16();
+            const sizeX = r.s16();
+            r.skip(sizeZ * sizeX * 8 + 4);
+            if (r.s16() === SUNSET_ROOM) rooms.push(r.at - 2);
+            r.arr16(24);
+            r.arr16(20);
+            r.skip(4);
+        }
+    } catch {
+        return 0;
+    }
+    for (const at of rooms) data.fill(0, at, at + 2);
+    return rooms.length;
+}
+
 /** The level's object records and the tables around them, or null for a file it cannot read. */
 export function readLevelObjects(data: Uint8Array): LevelObjects | null {
     try {
@@ -750,6 +784,65 @@ export function blackenSkyFloor(data: Uint8Array, floorFirst: boolean): boolean 
         return changed;
     }
     return changed;
+}
+
+/**
+ * Moves the colours TRX cannot tell of the plain faces of a level's meshes, in
+ * place. In Tomb Raider II and III a face names one of 256 colours, and TRX
+ * takes the upper half of them for a colour of the lower half on a face with
+ * two sides. Such a colour moves to an entry of the lower half no face uses,
+ * or, where there is none left, to the entry nearest to it. In Tomb Raider I
+ * the original program goes by the low byte, and TRX by the whole number.
+ * Returns how many faces there were.
+ */
+export function lowerPlainColours(data: Uint8Array): number {
+    const level = readLevelObjects(data);
+    if (level === null) return 0;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const colours: number[] = []; // where each plain face has its colour
+    for (const pointer of new Set(level.meshPointers)) {
+        try {
+            let at = level.meshDataStart + pointer;
+            if (at + meshLength(view, at) > level.meshDataEnd) continue;
+            at += 10; // centre, collision radius
+            at += view.getInt16(at, true) * 6 + 2; // vertices
+            const normals = view.getInt16(at, true);
+            at += (normals > 0 ? normals * 6 : -normals * 2) + 2; // normals, or shades
+            for (const corners of [4, 3]) at += view.getInt16(at, true) * (corners + 1) * 2 + 2; // the textured faces
+            for (const corners of [4, 3]) {
+                const count = view.getInt16(at, true);
+                for (let i = 0; i < count; i++) colours.push(at + 2 + i * (corners + 1) * 2 + corners * 2);
+                at += count * (corners + 1) * 2 + 2;
+            }
+        } catch {
+            // A mesh outside the file, which no engine draws.
+        }
+    }
+    if (level.gameVersion === 1) {
+        const high = colours.filter((at) => view.getUint16(at, true) > 255);
+        for (const at of high) view.setUint16(at, view.getUint16(at, true) & 255, true);
+        return high.length;
+    }
+
+    const entryOf = (at: number): number => view.getUint16(at, true) >> 8;
+    const upper = colours.filter((at) => entryOf(at) > 127);
+    const used = new Set(colours.map(entryOf));
+    const colour = (entry: number): Uint8Array => data.subarray(PALETTE_16_AT + entry * 4, PALETTE_16_AT + entry * 4 + 3);
+    const distance = (a: number, b: number): number => colour(a).reduce((sum, channel, i) => sum + (channel - colour(b)[i]) ** 2, 0);
+    const lower = Array.from({ length: 128 }, (_, entry) => entry);
+    const moved = new Map<number, number>();
+    for (const entry of new Set(upper.map(entryOf))) {
+        let to = lower.reduce((best, other) => (distance(other, entry) < distance(best, entry) ? other : best));
+        const free = lower.find((other) => other > 0 && !used.has(other));
+        if (distance(to, entry) > 0 && free !== undefined) {
+            colour(free).set(colour(entry));
+            to = free;
+        }
+        used.add(to);
+        moved.set(entry, to);
+    }
+    for (const at of upper) view.setUint16(at, (moved.get(entryOf(at))! << 8) | (view.getUint16(at, true) & 255), true);
+    return upper.length;
 }
 
 /** Where a bone of an object puts the mesh after it, from the mesh its parent is. */
