@@ -38,6 +38,18 @@ function renameKeys(obj: AnyObj, prefix: RegExp): AnyObj {
     return out;
 }
 
+/** The extra meshes of an outfits file, or their places on an outfit, as TRX names them now. */
+function renameMeshes(meshes: AnyObj): AnyObj {
+    const out = renameKeys(meshes, /^EXTRA_MESH_/);
+    // TRX 1.4 told Lara's opaque sunglasses from see-through ones, and stops at the old name.
+    if (out.glasses !== undefined) {
+        out.glasses_opaque ??= out.glasses;
+        out.glasses_transparent ??= out.glasses;
+        delete out.glasses;
+    }
+    return out;
+}
+
 /** An outfits file in the format the current TRX reads. */
 export function currentOutfitFormat(outfits: AnyObj): AnyObj {
     const out: AnyObj = JSON.parse(JSON.stringify(outfits));
@@ -64,7 +76,7 @@ export function currentOutfitFormat(outfits: AnyObj): AnyObj {
         }
         delete def.is_reflective;
         if (def.extra_mesh_positions) {
-            def.extra_mesh_positions = renameKeys(def.extra_mesh_positions, /^EXTRA_MESH_/);
+            def.extra_mesh_positions = renameMeshes(def.extra_mesh_positions);
         }
         // TRX 1.10 made the braid a list, to allow two.
         if (def.braid && !Array.isArray(def.braid)) def.braid = [def.braid];
@@ -90,7 +102,7 @@ export function currentOutfitFormat(outfits: AnyObj): AnyObj {
     }
 
     if (out.extra_meshes) {
-        const meshes = renameKeys(out.extra_meshes, /^EXTRA_MESH_/);
+        const meshes = renameMeshes(out.extra_meshes);
         for (const key of Object.keys(meshes)) {
             if (/gold/.test(key)) delete meshes[key];
         }
@@ -102,8 +114,27 @@ export function currentOutfitFormat(outfits: AnyObj): AnyObj {
     return out;
 }
 
-function injectsOutfits(gameflowText: string): boolean {
-    return /["/]lara_outfits\.bin"/.test(gameflowText);
+/**
+ * Whether Lara wears TRX's outfit objects: a level the game brings gets
+ * lara_outfits.bin, from its own list or from the whole game's. A level it
+ * does not bring says nothing, such as the training house left in a copy of
+ * TRX's own game flow.
+ */
+function injectsOutfits(gameflowText: string, files: MappedFile[], prefix: string): boolean {
+    let flow: AnyObj;
+    try {
+        flow = parseJSON5(gameflowText) as AnyObj;
+    } catch {
+        return /["/]lara_outfits\.bin"/.test(gameflowText);
+    }
+    const has = (list: unknown): boolean => Array.isArray(list) && list.some((name) => typeof name === 'string' && /(^|\/)lara_outfits\.bin$/i.test(name));
+    const baseName = (path: unknown): string => String(path).split(/[\\/]/).pop()!.toLowerCase();
+    const brought = new Set(files.filter((f) => f.path.startsWith(prefix + 'levels/')).map((f) => baseName(f.path)));
+    const levels: AnyObj[] = (Array.isArray(flow.levels) ? flow.levels : [])
+        .filter((level: AnyObj | null) => typeof level === 'object' && level !== null && level.type !== 'dummy' && level.type !== 'current');
+    const played = levels.filter((level) => [level.path].flat().some((path) => brought.has(baseName(path))));
+    if (played.length === 0) return has(flow.injections) || levels.some((level) => has(level.injections));
+    return played.some((level) => has(level.injections) || (level.inherit_injections !== false && has(flow.injections)));
 }
 
 /**
@@ -140,7 +171,7 @@ export async function migrateOutfits(files: MappedFile[], modDir: string, releas
     if (ownObjects) {
         result = currentOutfitFormat(own);
         note = 'Kept the outfit file the game was made with, as it brings outfit objects of its own.';
-    } else if (injectsOutfits(decoder.decode(gameflow.data))) {
+    } else if (injectsOutfits(decoder.decode(gameflow.data), files, prefix)) {
         // A copy of the file of some TRX build, development ones included,
         // in cfg/ has no outfit of the game's own, whatever that build had.
         if (!modFile && await isStock(source)) return [];
