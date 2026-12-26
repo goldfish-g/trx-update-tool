@@ -221,6 +221,23 @@ function freeTouchSettings(gameflow: AnyObj): number {
     return freed;
 }
 
+/**
+ * TRX 1.13 remembers every level Lara leaves as soon as the game flow holds
+ * a reset_hub event. Before, the event only took her keys and puzzle items
+ * away, and that only under the keep_plot_items rule; a level she came back
+ * to always started afresh, and its script set up what had been done there.
+ */
+function dropHubResets(gameflow: AnyObj): number {
+    let dropped = 0;
+    for (const level of Array.isArray(gameflow.levels) ? gameflow.levels : []) {
+        if (!isObject(level) || !Array.isArray(level.sequence)) continue;
+        const kept = level.sequence.filter((event: unknown) => !isObject(event) || event.type !== 'reset_hub');
+        dropped += level.sequence.length - kept.length;
+        level.sequence = kept;
+    }
+    return dropped;
+}
+
 function migrateGameflow(
     gameflow: AnyObj,
     release: number,
@@ -624,6 +641,7 @@ export async function migrateDataFiles(
     await renameStockInjections(files, prefix, gameVersion, gameflowFile);
     const moved = relocateCatalogClashes(files, prefix, game, effective, gameVersion);
     if (moved > 0) notes.push(`Moved ${moved} of the game's own object${moved === 1 ? '' : 's'} out of catalog slots TRX has since given objects of its own.`);
+    const keepsPlotItems = files.some((f) => /\.lua$/i.test(f.path) && decoder.decode(f.data).includes('keep_plot_items'));
     const ownAnims = !gameflowFile || !/lara_animations\.bin/.test(decoder.decode(gameflowFile.data));
 
     for (const file of files) {
@@ -682,6 +700,9 @@ export async function migrateDataFiles(
             const gameflow = readJson(file);
             if (gameflow) {
                 migrateGameflow(gameflow, effective, gameVersion, scripts, notes);
+                if (effective < 13 && !keepsPlotItems && dropHubResets(gameflow) > 0) {
+                    notes.push('Lets every level start afresh when Lara comes back to it, as the TRX the game was made for did.');
+                }
                 writeJson(file, gameflow);
             }
         } else if (/^strings(-[\w-]+)?\.json5$/.test(rel)) {
