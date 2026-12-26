@@ -697,6 +697,56 @@ export function meshData(data: Uint8Array, level: LevelObjects, mesh: number): U
     return data.slice(start, start + length);
 }
 
+/** Where the 16-bit palette of Tomb Raider II and III starts: 256 entries of four bytes. */
+const PALETTE_16_AT = 4 + 768;
+
+/** The object Tomb Raider III keeps a level's sky in. */
+const TR3_SKY = 355;
+
+/** How many of the sky's plain triangles keep their colour. */
+const SKY_LID = 16;
+
+/**
+ * Paints the plain triangles below the horizon of a Tomb Raider III level's sky
+ * black, as the original program does when it first draws one (tomb3's
+ * S_InsertBackground). It goes by their order: 16 triangles close the sky at
+ * the top, and the others are its floor, behind them or, in one level, in
+ * front. Returns whether that changed anything.
+ */
+export function blackenSkyFloor(data: Uint8Array, floorFirst: boolean): boolean {
+    const level = readLevelObjects(data);
+    const sky = level?.objects.find((object) => object.id === TR3_SKY && object.meshCount > 0);
+    if (!level || level.gameVersion !== 3 || !sky) return false;
+
+    // A plain face has the number of its palette entry in the high byte. TRX
+    // takes the top bit of that for a face with two sides.
+    let black = 0;
+    while (black < 128 && data.subarray(PALETTE_16_AT + black * 4, PALETTE_16_AT + black * 4 + 3).some((channel) => channel !== 0)) black++;
+    if (black === 128) return false;
+
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    let changed = false;
+    try {
+        let at = level.meshDataStart + level.meshPointers[sky.firstMesh];
+        if (at + meshLength(view, at) > level.meshDataEnd) return false;
+        at += 10; // centre, collision radius
+        at += view.getInt16(at, true) * 6 + 2; // vertices
+        const normals = view.getInt16(at, true);
+        at += (normals > 0 ? normals * 6 : -normals * 2) + 2; // normals, or shades
+        for (const corners of [4, 3, 4]) at += view.getInt16(at, true) * (corners + 1) * 2 + 2; // the other faces
+        const triangles = view.getInt16(at, true);
+        for (let i = 0; i < triangles - SKY_LID; i++) {
+            const colour = at + 2 + (i + (floorFirst ? 0 : SKY_LID)) * 8 + 6;
+            if (view.getUint16(colour, true) >> 8 === black) continue;
+            view.setUint16(colour, black << 8, true);
+            changed = true;
+        }
+    } catch {
+        return changed;
+    }
+    return changed;
+}
+
 /** Where a bone of an object puts the mesh after it, from the mesh its parent is. */
 export function boneOffset(data: Uint8Array, level: LevelObjects, object: LevelObject, mesh: number): Offset {
     const at = level.bonesAt + 4 + (object.tree + (mesh - 1) * 4) * 4;
