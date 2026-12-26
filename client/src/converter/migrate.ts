@@ -5,15 +5,20 @@
 // (outfits.ts), its other data files take the current names and layout
 // (datafiles.ts), and TRX's font is rebuilt with the lettering its levels
 // bring (font.ts), and its injections leave a level's meshes alone where they
-// do not fit them (meshedits.ts). A face without a texture goes (faces.ts),
-// and a solid one with empty spots is painted whole (paintfaces.ts).
+// do not fit them (meshedits.ts). A face without a texture goes (faces.ts), a
+// solid one with empty spots is painted whole (paintfaces.ts), a plain one keeps
+// its colour (colours.ts), an animation without a frame gets one (frames.ts), and
+// no sunset falls that the script does not turn on (sunset.ts).
 
 import { migrateDataFiles } from './datafiles.ts';
+import { keepPlainColours } from './colours.ts';
 import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
+import { addMissingFrames } from './frames.ts';
 import { applyLevelRules } from './levelrules.ts';
 import { keepLighting } from './lighting.ts';
 import { blackenSkies } from './sky.ts';
+import { endSunsets } from './sunset.ts';
 import { baseGame } from './basegame.ts';
 import { CURRENT_RELEASE, detectRelease, migrateScripts, settleStockScripts } from './lua.ts';
 import { fitMeshEdits } from './meshedits.ts';
@@ -105,6 +110,9 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs }));
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...fitMeshEdits(data.files, options.modDir));
+    notes.push(...addMissingFrames(data.files, options.modDir));
+    notes.push(...keepPlainColours(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...endSunsets(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...foldFaces(data.files, options.modDir));
     notes.push(...paintSolidFaces(data.files, options.modDir, options.upload));
     notes.push(...keepMissingPictures(data.files, options.modDir, options.upload));
