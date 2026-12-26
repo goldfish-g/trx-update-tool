@@ -7,7 +7,7 @@
 // ships; a file the builder changed is merged into the current one, so it
 // keeps both the builder's changes and what TRX has added since.
 
-import { BASE_FILES, BASE_INJECTIONS, OBJECT_NAMES } from '../templates/base/index.ts';
+import { BASE_FILES, BASE_INJECTIONS, CATALOG_NAMES } from '../templates/base/index.ts';
 import { getTemplate } from '../templates/index.ts';
 import { readLevelObjects, renumberObject } from './level.ts';
 import { GAME_STRING_IDS } from './history.generated.ts';
@@ -532,9 +532,9 @@ function parseCatalog(text: string): Row[] {
 }
 
 function knownNames(file: string): Set<string> {
-    const names = new Set<string>();
-    // Any object the engine knows may be in a game's object catalog.
-    if (file === 'catalog_objects.csv') for (const name of OBJECT_NAMES) names.add(name);
+    // Any name the engine knows may be in a game's catalog, whether or not a
+    // shipped one has it.
+    const names = new Set<string>(CATALOG_NAMES[file]);
     for (const game of ['tr1', 'tr2', 'tr3']) {
         for (const row of parseCatalog(BASE_FILES[`${game}/${file}`] ?? '')) names.add(row.name);
     }
