@@ -86,9 +86,17 @@ function findLegacy(files: MappedFile[], prefix: string): LegacySource | null {
         }
         return { gameflow: cfg, strings, cfgLayout: true };
     }
-    const flat = files.find((file) => new RegExp(`^${dir}(?:tomb[123]main|tr1x|tr2x)_gameflow\\.json5$`).test(file.path));
+    // Tomb1Main became TR1X, and each reads the files of its own name only. A
+    // game upgraded to TR1X may still carry the older ones, often as they
+    // came with the engine, naming none of its levels.
+    const older = /^T(?:omb)?\dM/i.test(recordedEngine(files, prefix) ?? '');
+    const names = older ? ['tomb[123]main', 'tr[12]x'] : ['tr[12]x', 'tomb[123]main'];
+    const named = (what: string) => names
+        .map((name) => files.find((file) => new RegExp(`^${dir}${name}_${what}\\.json5$`).test(file.path)))
+        .find((file) => file !== undefined);
+    const flat = named('gameflow');
     if (!flat) return null;
-    const own = files.find((file) => new RegExp(`^${dir}(?:tomb[123]main|tr1x|tr2x)_strings\\.json5$`).test(file.path));
+    const own = named('strings');
     if (own) strings.set('strings.json5', own);
     return { gameflow: flat, strings, cfgLayout: false };
 }
