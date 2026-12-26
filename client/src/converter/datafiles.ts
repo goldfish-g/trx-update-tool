@@ -276,7 +276,7 @@ function migrateGameflow(
         } else if (isObject(node)) {
             for (const key of Object.keys(node)) {
                 const value = node[key];
-                if (key === 'water_color' && Array.isArray(value) && value.length === 3 && value.every((v) => typeof v === 'number')) {
+                if ((key === 'water_color' || key === 'fog_color') && Array.isArray(value) && value.length === 3 && value.every((v) => typeof v === 'number')) {
                     node[key] = '#' + value.map((v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
                     colors++;
                 } else {
@@ -286,7 +286,7 @@ function migrateGameflow(
         }
     };
     walkColors(gameflow);
-    if (colors > 0) notes.push(`Wrote ${colors} water color${colors === 1 ? '' : 's'} as hex text, which TRX reads now.`);
+    if (colors > 0) notes.push(`Wrote ${colors} water or fog color${colors === 1 ? '' : 's'} as hex text, which TRX reads now.`);
 
     // The places of the bars and counters, which the HUD's Lua declares now,
     // take underscores, as top_left. The HUD respells a dashed value as it
