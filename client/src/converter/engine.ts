@@ -61,6 +61,14 @@ export function trxRelease(version: string, current: number): number | null {
     return major === 1 ? Math.min(minor, current) : current;
 }
 
+/** The game flow of TRX, or of the engines before it. */
+const TRX_GAME_FLOW = /gameflow[^/]*\.json5?$/i;
+
+/** Whether a game was made for the original program, and brings nothing that says what TRX does with it. */
+export function madeForOriginal(upload: readonly MappedFile[]): boolean {
+    return !upload.some((file) => TRX_GAME_FLOW.test(file.path));
+}
+
 /** The engines' own executables, which a launcher such as PLAY.exe may sit beside. */
 const ENGINE_EXE = /(?:^|\/)(?:trx|tr[123]x|tomb[123]main)\.exe$/i;
 

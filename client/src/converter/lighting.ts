@@ -1,10 +1,17 @@
-// The lighting a Tomb Raider III game's brightness was chosen on.
+// The lighting a Tomb Raider III game was made with.
 //
 // TRX 1.11 brought TR3 a choice of lighting models (rendering.lighting_curve)
-// and starts with "saturate", which lights rooms twice as bright as the one
-// model there was before, "flat". Many a builder had found that one dark and
-// raised the game's brightness to make up for it, and now the two add up: a
-// snow level set to 200% comes out all but white.
+// and starts with "saturate", the PlayStation's, which lights rooms twice as
+// bright as "flat". That one is the original PC program's, and was the only one
+// TRX had before.
+//
+// A game made for the original program starts with flat, as its builder saw it.
+// It is a setting the game comes with, which its players may change. In a game
+// made with TRX the builder saw TRX's lighting, and it depends on the release.
+//
+// Many a builder had found flat dark in TRX and raised the game's brightness to
+// make up for it, and now the two add up: a snow level set to 200% comes out all
+// but white.
 //
 // TRX resets the brightness and gamma of a player's settings file from before
 // 1.11 (M_ApplyLightingCurve in its config/legacy.c), but takes what a game
@@ -14,6 +21,7 @@
 // which gives the picture they had. One left at TRX's own value says nothing
 // about the look, and the game goes with whatever TRX lights by now.
 
+import { madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
 import { STARTING_SETTINGS } from './settings.ts';
 import type { MappedFile } from './types.ts';
@@ -61,12 +69,14 @@ function changesBrightness(settings: AnyObj): boolean {
 }
 
 /**
- * Gives a brightness the game enforces, or came with in its settings, the
- * lighting model it was chosen on, for a TR3 game made before there were
- * others. Returns the note about it.
+ * Gives a TR3 game the lighting model it was made with: one made for the
+ * original program to start with, and one made with TRX before there were
+ * others for the brightness it enforces, or came with in its settings.
+ * Returns the note about it.
  */
 export function keepLighting(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[], release: number | null): string[] {
-    if (gameVersion !== 3 || !predatesLightingModels(upload, release)) return [];
+    const original = madeForOriginal(upload);
+    if (gameVersion !== 3 || !(original || predatesLightingModels(upload, release))) return [];
     const read = (name: string): [MappedFile, AnyObj] | null => {
         const file = files.find((f) => f.path === `games/${modDir}/${name}`);
         if (!file) return null;
@@ -77,9 +87,22 @@ export function keepLighting(files: MappedFile[], modDir: string, gameVersion: n
             return null;
         }
     };
+    const encode = (doc: AnyObj, indent: number) => new TextEncoder().encode(JSON.stringify(doc, null, indent));
     const write = (file: MappedFile, doc: AnyObj, indent: number): void => {
-        file.data = new TextEncoder().encode(JSON.stringify(doc, null, indent));
+        file.data = encode(doc, indent);
     };
+
+    const starting = read(STARTING_SETTINGS);
+    if (original) {
+        if (starting === null) {
+            files.push({ path: `games/${modDir}/${STARTING_SETTINGS}`, data: encode({ lighting_curve: 'flat' }, 2) });
+        } else if (setting(starting[1], 'rendering', 'lighting_curve') === undefined) {
+            write(starting[0], { ...starting[1], lighting_curve: 'flat' }, 2);
+        } else {
+            return [];
+        }
+        return ['Starts with the lighting of the original PC program (flat), which its players may change. TRX starts with the PlayStation\'s, twice as bright.'];
+    }
 
     const flow = read('gameflow.json5');
     const enforces = flow !== null && isObject(flow[1].enforced_config) && changesBrightness(flow[1].enforced_config);
@@ -91,7 +114,6 @@ export function keepLighting(files: MappedFile[], modDir: string, gameVersion: n
     // The settings the game came with say it as well: TRX takes a file that
     // names no lighting model for an old one and resets its gamma, which the
     // game flow may not enforce.
-    const starting = read(STARTING_SETTINGS);
     const starts = starting !== null && changesBrightness(starting[1]);
     if (starts) {
         starting[1].lighting_curve = 'flat';
