@@ -13,6 +13,7 @@ import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
 import { applyLevelRules } from './levelrules.ts';
 import { keepLighting } from './lighting.ts';
+import { blackenSkies } from './sky.ts';
 import { baseGame } from './basegame.ts';
 import { CURRENT_RELEASE, detectRelease, migrateScripts, settleStockScripts } from './lua.ts';
 import { fitMeshEdits } from './meshedits.ts';
@@ -85,6 +86,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...await rebuildFonts(data.files, options.modDir, options.gameVersion));
     notes.push(...keepStartingSettings(data.files, options.modDir, options.gameVersion));
     notes.push(...keepLighting(data.files, options.modDir, options.gameVersion, options.upload, guess.release));
+    notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
     const presets = await keepOwnPresets(data.files, options.modDir);
     notes.push(...presets.notes);
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
