@@ -158,8 +158,10 @@ export function mergeWeapons(own: AnyObj, base: AnyObj, release: number, gameVer
         for (const [path, value] of weaponFields(base[key])) {
             if (fields.has(path)) continue;
             // What TRX's file had then and the game's does not, the builder
-            // took out; the engine read it as zero.
-            if (known?.has(`${key}/${path}`)) continue;
+            // took out; the engine read it as zero. Not so the kind: TRX 1.10
+            // went by the weapon's name for how Lara holds and fires it, and
+            // TRX refuses a game with a weapon of no kind since.
+            if (path !== 'kind' && known?.has(`${key}/${path}`)) continue;
             put(path, value);
         }
         for (const [path, value] of fields) put(path, value);

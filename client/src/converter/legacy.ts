@@ -11,12 +11,14 @@
 // the levels' author made them. So she keeps wearing them, as the
 // converter's level_default outfit.
 
+import { BASE_INJECTIONS } from '../templates/base/index.ts';
 import { recordedEngine, trxRelease } from './engine.ts';
 import { injectLevelDefaultOutfit, addOutfitLabel } from './gameflow.ts';
 import { parseJSON5 } from './json5.ts';
 import { LEGACY_STRING_IDS } from './legacy.generated.ts';
-import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, type LevelObject, type LevelObjects } from './level.ts';
+import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, shareMeshes, type LevelObject, type LevelObjects } from './level.ts';
 import { CURRENT_RELEASE } from './lua.ts';
+import { editsMeshes } from './meshedits.ts';
 import { currentInjectionName, stockInjections } from './stock.ts';
 import { tr2RealTrack } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
@@ -86,9 +88,17 @@ function findLegacy(files: MappedFile[], prefix: string): LegacySource | null {
         }
         return { gameflow: cfg, strings, cfgLayout: true };
     }
-    const flat = files.find((file) => new RegExp(`^${dir}(?:tomb[123]main|tr1x|tr2x)_gameflow\\.json5$`).test(file.path));
+    // Tomb1Main became TR1X, and each reads the files of its own name only. A
+    // game upgraded to TR1X may still carry the older ones, often as they
+    // came with the engine, naming none of its levels.
+    const older = /^T(?:omb)?\dM/i.test(recordedEngine(files, prefix) ?? '');
+    const names = older ? ['tomb[123]main', 'tr[12]x'] : ['tr[12]x', 'tomb[123]main'];
+    const named = (what: string) => names
+        .map((name) => files.find((file) => new RegExp(`^${dir}${name}_${what}\\.json5$`).test(file.path)))
+        .find((file) => file !== undefined);
+    const flat = named('gameflow');
     if (!flat) return null;
-    const own = files.find((file) => new RegExp(`^${dir}(?:tomb[123]main|tr1x|tr2x)_strings\\.json5$`).test(file.path));
+    const own = named('strings');
     if (own) strings.set('strings.json5', own);
     return { gameflow: flat, strings, cfgLayout: false };
 }
@@ -234,6 +244,22 @@ function levelObjects(level: AnyObj): AnyObj {
 
 /** Settings that became the player's, which a game may still enforce (TR1X 4.15 and TR2X 1.5 to TRX 1.0). */
 const TO_ENFORCED = ['demo_delay', 'enable_killer_pushblocks', 'lockout_option_ring', 'load_save_disabled', 'play_any_level', 'cheat_keys'];
+/**
+ * The settings Tomb1Main and TR1X up to 4.5 forced by keys of their own, by
+ * the names enforced_config has for them. TR1X 4.6 dropped the keys, so a
+ * game made for it that still carries them never had them forced.
+ */
+function forcedSettings(old: AnyObj, version: string | null): AnyObj {
+    const tr1x = /^TR1X\s+v?(\d+)\.(\d+)/i.exec(version ?? '');
+    if (tr1x && (+tr1x[1] > 4 || (+tr1x[1] === 4 && +tr1x[2] >= 6))) return {};
+    const modes = old.force_disable_game_modes === true ? false : old.force_game_modes;
+    const crystals = old.force_enable_save_crystals === true ? true : old.force_save_crystals;
+    return {
+        ...(typeof modes === 'boolean' && { enable_game_modes: modes }),
+        ...(typeof crystals === 'boolean' && { enable_save_crystals: crystals }),
+    };
+}
+
 /** Settings TRX 1.0 dropped. */
 const DROPPED = ['savegame_fmt_legacy', 'single_level', 'is_demo_version', 'demo_version', 'secret_track', 'gym_enabled',
     'cmd_init', 'cmd_title', 'cmd_death_in_demo', 'cmd_death_in_game', 'cmd_demo_end', 'cmd_demo_interrupt'];
@@ -523,7 +549,7 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
         out.fog_end ??= out.draw_distance_max;
         delete out.draw_distance_max;
     }
-    const enforced: AnyObj = isObject(old.enforced_config) ? { ...old.enforced_config } : {};
+    const enforced: AnyObj = { ...forcedSettings(old, engine.version), ...(isObject(old.enforced_config) && old.enforced_config) };
     for (const key of TO_ENFORCED) {
         if (old[key] !== undefined) enforced[key] ??= old[key];
     }
@@ -531,7 +557,13 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
 
     const laraInjections = LARA_INJECTIONS[gameVersion] ?? [];
     const withLara = (list: string[]): string[] => [...list, ...laraInjections.filter((name) => !list.includes(name))];
-    out.injections = withLara(injections(old.injections) ?? []);
+    const gameInjections = injections(old.injections) ?? [];
+    out.injections = withLara(gameInjections);
+    const editsOwnMeshes = (name: string): boolean => {
+        const file = byPath.get(prefix + 'injections/' + name);
+        // A copy of one TRX still ships gives way to TRX's, which fits Lara's.
+        return file !== undefined && !BASE_INJECTIONS[`tr${gameVersion}`]?.includes(stockNames.get(file) ?? '') && editsMeshes(file.data);
+    };
 
     // Old level numbers, for the events that named levels by them.
     const cutsceneIds = new Map<number, number>();
@@ -641,7 +673,15 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
         }
         // Lara wears what her levels carry, as she did in the engine they were made for.
         if (type !== 'dummy' && type !== 'current') level.lara_outfit ??= 'level_default';
-        if (original.inherit_injections === false && type !== 'dummy' && type !== 'current') level.injections = withLara(level.injections ?? []);
+        if (type !== 'dummy' && type !== 'current') {
+            if (original.inherit_injections === false) {
+                level.injections = withLara(level.injections ?? []);
+            } else if (own?.some(editsOwnMeshes)) {
+                // Made for the meshes in the level, so before Lara's injections, which bring others in their place.
+                level.inherit_injections = false;
+                level.injections = withLara([...new Set([...gameInjections, ...own])]);
+            }
+        }
         const name = typeof original.title === 'string' ? original.title : levelStrings[index]?.title;
         if (type === 'cutscene') {
             cutscenes.push(level);
@@ -818,11 +858,18 @@ function dressAsLevels(files: MappedFile[], byPath: Map<string, MappedFile>, wri
     for (const level of [...levels, ...cutscenes]) {
         if (level.type === 'dummy' || level.type === 'current' || typeof level.path !== 'string') continue;
         const file = byPath.get(prefix + 'levels/' + level.path) ?? byPath.get(prefix + 'cuts/' + level.path);
-        const changed = file ? withGunsObject(file.data, gameVersion) : null;
-        if (file && changed) {
+        if (!file) continue;
+        const changed = withGunsObject(file.data, gameVersion);
+        if (changed) {
             file.data = changed;
             armed++;
         }
+        // tomb3.exe drew her from lara_skin where a level has it, as every
+        // level of its own does; the lara object holds one stand-in mesh in
+        // all its places there. TRX turns to the skin as well, but only once
+        // it has dressed her, so the outfit would show the stand-ins.
+        const skinned = gameVersion === 3 ? shareMeshes(file.data, LARA_SKIN_SLOT, 0) : null;
+        if (skinned) file.data = skinned;
     }
 
     // TRX dresses her only where its outfit objects are, lara_outfits.bin.

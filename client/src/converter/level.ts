@@ -850,6 +850,25 @@ export function addMeshObject(data: Uint8Array, level: LevelObjects, id: number,
 }
 
 /**
+ * The level with the object in slot `to` drawn from the meshes of the one in
+ * slot `from`, or null when it does not have both, with as many meshes each,
+ * or has it so already.
+ */
+export function shareMeshes(data: Uint8Array, from: number, to: number): Uint8Array | null {
+    const level = readLevelObjects(data);
+    if (level === null) return null;
+    const source = level.objects.find((object) => object.id === from);
+    const at = level.objects.findIndex((object) => object.id === to);
+    const target = level.objects[at];
+    if (source === undefined || target === undefined) return null;
+    if (source.meshCount !== target.meshCount || source.firstMesh === target.firstMesh) return null;
+    const out = data.slice();
+    // A record is 18 bytes, after the table's count: its slot, its number of meshes, its first mesh.
+    new DataView(out.buffer).setUint16(level.objectsAt + 4 + at * 18 + 6, source.firstMesh, true);
+    return out;
+}
+
+/**
  * The level with the object in slot `from` moved to slot `to`, or null when
  * it has no such object, `to` is taken, or an item of the level is one, as
  * the move would change what that item is.

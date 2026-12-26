@@ -267,6 +267,10 @@ function meshSize(mesh: Uint8Array): MeshSize {
     return { vertices, faces };
 }
 
+export function editsMeshes(injection: Uint8Array): boolean {
+    return readInjection(injection)?.editsMeshes ?? false;
+}
+
 /** Gives each level the game's own injections without the mesh edits its meshes have no place for. */
 export function fitMeshEdits(files: MappedFile[], modDir: string): string[] {
     const prefix = `games/${modDir}/`;
