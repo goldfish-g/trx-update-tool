@@ -923,3 +923,112 @@ export function renumberObject(data: Uint8Array, from: number, to: number): Uint
     }
     return out;
 }
+
+/**
+ * Folds up every face that names a texture the level does not have, in
+ * place: all its corners move to its first, so that nothing of it is drawn.
+ * Returns how many there were.
+ */
+export function foldUntexturedFaces(data: Uint8Array): number {
+    const faces: { at: number; corners: number }[] = [];
+    let textures = 0;
+    try {
+        const r = new Reader(data);
+        const game = gameOf(r.u32());
+        if (game === null) return 0;
+        /** The textured quads and triangles, one list after the other. */
+        const collect = (): void => {
+            for (const corners of [4, 3]) {
+                for (let n = r.s16(); n > 0; n--) {
+                    faces.push({ at: r.at, corners });
+                    r.skip((corners + 1) * 2);
+                }
+            }
+        };
+
+        if (game === 1) {
+            r.arr32(TEXTURE_PAGE);
+        } else {
+            r.skip(1792); // palettes
+            r.arr32(TEXTURE_PAGE * 3);
+        }
+        r.skip(4);
+        const rooms = r.u16();
+        for (let i = 0; i < rooms; i++) {
+            r.skip(16);
+            const length = r.s32() * 2;
+            const end = r.at + length;
+            r.skip(r.s16() * (game === 1 ? 8 : 12)); // vertices
+            collect();
+            r.at = end;
+            r.arr16(32); // portals
+            const sizeZ = r.s16();
+            const sizeX = r.s16();
+            r.skip(sizeZ * sizeX * 8);
+            if (game === 1) {
+                r.skip(2);
+                r.arr16(18);
+                r.arr16(18);
+                r.skip(4);
+            } else if (game === 2) {
+                r.skip(6);
+                r.arr16(24);
+                r.arr16(20);
+                r.skip(4);
+            } else {
+                r.skip(4);
+                r.arr16(24);
+                r.arr16(20);
+                r.skip(7);
+            }
+        }
+        r.arr32(2); // floor data
+        const meshes = r.at + 4;
+        r.arr32(2); // object meshes
+        const pointers = new Set<number>();
+        for (let n = r.s32(); n > 0; n--) pointers.add(r.u32());
+        const afterMeshes = r.at;
+        for (const pointer of pointers) {
+            r.at = meshes + pointer + 10; // centre, collision radius
+            r.skip(r.s16() * 6); // vertices
+            const normals = r.s16();
+            r.skip(normals > 0 ? normals * 6 : -normals * 2); // normals, or shades
+            collect();
+        }
+        r.at = afterMeshes;
+        r.arr32(32); // animations
+        r.arr32(6); // animation changes
+        r.arr32(8); // animation ranges
+        r.arr32(2); // animation commands
+        r.arr32(4); // animation bones
+        r.arr32(2); // animation frames
+        r.arr32(18); // objects
+        r.arr32(32); // static objects
+        if (game === 3) {
+            r.arr32(16); // sprite textures
+            r.arr32(8); // sprite sequences
+            r.arr32(16); // cameras
+            r.arr32(16); // sound sources
+            const boxes = r.s32();
+            r.skip(boxes * 8);
+            r.arr32(2); // overlaps
+            r.skip(boxes * 20); // zones
+            r.arr32(2); // animated textures
+        }
+        textures = r.arr32(20);
+    } catch {
+        return 0;
+    }
+
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    let folded = 0;
+    for (const { at, corners } of faces) {
+        // The top bit marks a face with two sides.
+        if ((view.getUint16(at + corners * 2, true) & 0x7fff) < textures) continue;
+        const first = view.getUint16(at, true);
+        for (let i = 1; i < corners; i++) view.setUint16(at + i * 2, first, true);
+        view.setUint16(at + corners * 2, 0, true);
+        folded++;
+    }
+    return folded;
+}
