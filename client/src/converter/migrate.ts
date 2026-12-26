@@ -119,7 +119,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...settleSoundTables(data.files, options.modDir));
     notes.push(...keepPlainColours(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...endSunsets(data.files, options.modDir, options.gameVersion, options.upload));
-    notes.push(...keepObjectLight(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...keepObjectLight(data.files, options.modDir, options.gameVersion, options.upload, conditions));
     notes.push(...foldFaces(data.files, options.modDir));
     notes.push(...paintSolidFaces(data.files, options.modDir, options.upload));
     notes.push(...keepMissingPictures(data.files, options.modDir, options.upload));

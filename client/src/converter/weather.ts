@@ -64,7 +64,7 @@ const WATER_COLORS = [
 ];
 
 /** The colour of the water in the retail program, and in TRX (config/map_tr3.def). */
-const USUAL_WATER = 0x80e0ff;
+export const USUAL_WATER = 0x80e0ff;
 
 /** A program that reads the script. Its settings tool and launchers do not. */
 const READS_SCRIPT = encoder.encode('tombPC.dat');

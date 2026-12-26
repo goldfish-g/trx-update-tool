@@ -11,10 +11,16 @@
 // does not matter. So where the other room's light is clearly different, the
 // object gets the light the original gave it. That comes from all sides alike,
 // so a lamp counts with the share that its side of a round object gets.
+//
+// TRX also colours what is in a flooded room like the water. The cables over the
+// flooded floor of "Folklorist Diary II" (3643) hang above it, so they get as much
+// more light as the water's colour takes away.
 
 import { madeForOriginal } from './engine.ts';
-import { readLitRooms, type LitRoom, type PlacedObject } from './level.ts';
+import { readLitRooms, type LitRoom, type Point } from './level.ts';
+import { hexColor } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
+import { USUAL_WATER, type GameConditions } from './weather.ts';
 
 const ANIMATING = new Set([349, 350, 351, 352, 353, 354]);
 
@@ -30,7 +36,7 @@ const LAMP_SHARE = 1 / 2;
 type Light = [number, number, number];
 
 /** The room TRX finds a point in, coming from another, or null where a floor or ceiling is split. */
-export function roomAt(rooms: LitRoom[], from: number, x: number, y: number, z: number): number | null {
+export function roomAt(rooms: LitRoom[], from: number, { x, y, z }: Point): number | null {
     const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high);
     const sectorOf = (room: LitRoom) => {
         const sz = clamp((z - room.z) >> 10, 0, room.sizeZ - 1);
@@ -51,8 +57,8 @@ export function roomAt(rooms: LitRoom[], from: number, x: number, y: number, z: 
     return sector.split || steps < 0 ? null : at;
 }
 
-/** What S_CalculateLight of the original gives an object in a room. */
-function lightIn(room: LitRoom, { x, y, z }: PlacedObject): Light {
+/** What S_CalculateLight of the original gives an object in a room, by the middle of the object. */
+function lightIn(room: LitRoom, { x, y, z }: Point): Light {
     let everywhere = ((0x1fff - room.ambient) >> 5) + 1;
     let brightest = 0;
     let lamp: Light = [0, 0, 0];
@@ -73,9 +79,17 @@ function lightIn(room: LitRoom, { x, y, z }: PlacedObject): Light {
     return lamp.map((part, i) => Math.min(255, everywhere + (part + sun[i]) * LAMP_SHARE)) as Light;
 }
 
+/** The share of red, green and blue that the water of a level lets through. */
+function waterIn(file: string, conditions: GameConditions | null): Light {
+    const color = conditions?.levels.find((level) => level.file === file.toLowerCase())?.conditions.water_color ?? hexColor(USUAL_WATER);
+    return [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255) as Light;
+}
+
 const brightness = (light: Light): number => (light[0] + light[1] + light[2]) / 3;
 
-export function keepObjectLight(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): string[] {
+export function keepObjectLight(
+    files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[], conditions: GameConditions | null,
+): string[] {
     if (gameVersion !== 3 || !madeForOriginal(upload)) return [];
     const prefix = `games/${modDir}/levels/`;
     const notes: string[] = [];
@@ -83,13 +97,17 @@ export function keepObjectLight(files: MappedFile[], modDir: string, gameVersion
         if (!file.path.startsWith(prefix)) continue;
         const level = readLitRooms(file.data);
         if (level === null) continue;
+        const { rooms } = level;
+        const water = waterIn(file.path.slice(prefix.length), conditions);
         const own: [number, Light][] = [];
         for (const object of level.objects) {
-            if (!ANIMATING.has(object.id) || object.shade >= 0 || !level.rooms[object.room]) continue;
-            const room = roomAt(level.rooms, object.room, object.x, object.y - ABOVE, object.z);
+            if (!ANIMATING.has(object.id) || object.shade >= 0 || !rooms[object.room]) continue;
+            const room = roomAt(rooms, object.room, { ...object, y: object.y - ABOVE });
             if (room === null || room === object.room) continue;
-            const light = lightIn(level.rooms[object.room], object);
-            if (Math.abs(brightness(light) - brightness(lightIn(level.rooms[room], object))) >= CLEAR) own.push([object.at + 18, light]);
+            const light = lightIn(rooms[object.room], object.middle);
+            if (Math.abs(brightness(light) - brightness(lightIn(rooms[room], object.middle))) < CLEAR) continue;
+            const above = !rooms[object.room].water && !rooms[roomAt(rooms, object.room, object.middle) ?? room].water;
+            own.push([object.at + 18, rooms[room].water && above ? light.map((part, i) => part / water[i]) as Light : light]);
         }
         if (own.length === 0) continue;
         file.data = file.data.slice();

@@ -1529,10 +1529,12 @@ export type RoomLight = { sun: boolean; x: number; y: number; z: number; color: 
 /** A sector's floor and ceiling, and the rooms behind its wall, below and above, or null for none. */
 export type Sector = { floor: number; ceiling: number; behind: number | null; below: number | null; above: number | null; split: boolean };
 
-export type LitRoom = { x: number; z: number; sizeX: number; sizeZ: number; ambient: number; lights: RoomLight[]; sector: (x: number, z: number) => Sector };
+export type LitRoom = { x: number; z: number; sizeX: number; sizeZ: number; ambient: number; lights: RoomLight[]; water: boolean; sector: (x: number, z: number) => Sector };
 
-/** An object placed in the level, and where its record starts. */
-export type PlacedObject = { at: number; id: number; room: number; x: number; y: number; z: number; shade: number };
+export type Point = { x: number; y: number; z: number };
+
+/** An object placed in the level, where its record starts, and the middle of the box around it as its animation starts. */
+export type PlacedObject = Point & { at: number; id: number; room: number; shade: number; middle: Point };
 
 /** What lights the objects of a Tomb Raider III level, and where they stand, or null for any other file. */
 export function readLitRooms(data: Uint8Array): { rooms: LitRoom[]; objects: PlacedObject[] } | null {
@@ -1587,20 +1589,44 @@ export function readLitRooms(data: Uint8Array): { rooms: LitRoom[]; objects: Pla
                 });
             }
             r.arr16(20);
+            const water = (view.getUint16(r.at + 2, true) & 1) !== 0;
             r.skip(7);
-            rooms.push({ x, z, sizeX, sizeZ, ambient, lights, sector: (sx, sz) => sectorAt(sectors + (sx * sizeZ + sz) * 8) });
+            rooms.push({ x, z, sizeX, sizeZ, ambient, lights, water, sector: (sx, sz) => sectorAt(sectors + (sx * sizeZ + sz) * 8) });
         }
         floorData = r.at + 4;
-        r.at = level.objectsEnd;
+        r.arr32(2);
+        r.arr32(2); // object meshes
+        r.arr32(4); // mesh pointers
+        const animations = records(r, 32);
+        r.arr32(6); // state changes
+        r.arr32(8); // their ranges
+        r.arr32(2); // animation commands
+        r.arr32(4); // bones
+        const frames = records(r, 2);
+        const models = records(r, 18);
+        // The middle of the box of the first frame, seen from the object's own point.
+        const middles = new Map<number, Point>();
+        for (let i = 0; i < models.count; i++) {
+            const model = models.at + i * 18;
+            const animation = view.getInt16(model + 16, true);
+            if (animation < 0) continue;
+            const box = frames.at + view.getUint32(animations.at + animation * 32, true);
+            const between = (side: number): number => (view.getInt16(box + side * 4, true) + view.getInt16(box + side * 4 + 2, true)) / 2;
+            middles.set(view.getInt32(model, true), { x: between(0), y: between(1), z: between(2) });
+        }
         r.arr32(32); // static objects
         skipToTextures(r);
         r.arr32(20); // textures
         const items = records(r, 24);
         const objects = Array.from({ length: items.count }, (_, i): PlacedObject => {
             const at = items.at + i * 24;
+            const id = view.getInt16(at, true);
+            const [x, y, z] = [4, 8, 12].map((offset) => view.getInt32(at + offset, true));
+            const turn = (view.getInt16(at + 16, true) / 0x8000) * Math.PI;
+            const to = middles.get(id) ?? { x: 0, y: 0, z: 0 };
             return {
-                at, id: view.getInt16(at, true), room: view.getInt16(at + 2, true),
-                x: view.getInt32(at + 4, true), y: view.getInt32(at + 8, true), z: view.getInt32(at + 12, true), shade: view.getInt16(at + 18, true),
+                at, id, room: view.getInt16(at + 2, true), x, y, z, shade: view.getInt16(at + 18, true),
+                middle: { x: x + to.x * Math.cos(turn) + to.z * Math.sin(turn), y: y + to.y, z: z - to.x * Math.sin(turn) + to.z * Math.cos(turn) },
             };
         });
         return { rooms, objects };
