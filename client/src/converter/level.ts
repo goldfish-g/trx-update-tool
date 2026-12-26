@@ -561,6 +561,8 @@ export type LevelObjects = {
     /** Byte offsets of each table's count, and of the byte after its last record. */
     meshPointersAt: number;
     meshPointersEnd: number;
+    /** Byte offset of the animation table's count. */
+    animationsAt: number;
     boneCount: number;
     bonesAt: number;
     bonesEnd: number;
@@ -622,6 +624,7 @@ export function readLevelObjects(data: Uint8Array): LevelObjects | null {
         for (let i = 0; i < pointerCount; i++) meshPointers.push(r.u32());
         const meshPointersEnd = r.at;
 
+        const animationsAt = r.at;
         r.arr32(32); // animations
         r.arr32(6); // animation changes
         r.arr32(8); // animation ranges
@@ -655,6 +658,7 @@ export function readLevelObjects(data: Uint8Array): LevelObjects | null {
             meshPointers,
             meshPointersAt,
             meshPointersEnd,
+            animationsAt,
             boneCount,
             bonesAt,
             bonesEnd,
@@ -916,6 +920,37 @@ export function shareMeshes(data: Uint8Array, from: number, to: number): Uint8Ar
     const out = data.slice();
     // A record is 18 bytes, after the table's count: its slot, its number of meshes, its first mesh.
     new DataView(out.buffer).setUint16(level.objectsAt + 4 + at * 18 + 6, source.firstMesh, true);
+    return out;
+}
+
+/**
+ * The level with a frame for its last animation, or null when that has one:
+ * an object whose first animation it is has none to be drawn with otherwise.
+ * The frame leaves the object where it is, not turned. Tomb Raider I counts
+ * an animation's frames another way, and is left alone.
+ */
+export function addLastFrame(data: Uint8Array): Uint8Array | null {
+    const level = readLevelObjects(data);
+    if (level === null || level.gameVersion === 1) return null;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const last = view.getUint32(level.animationsAt, true) - 1;
+    // An animation is 32 bytes, after the table's count: where its frames start, in bytes, then its speed and the length of a frame, in words.
+    const at = level.animationsAt + 4 + last * 32;
+    if (last < 0 || view.getUint32(at, true) !== level.framesEnd - level.framesStart) return null;
+    // An object's record has its first animation 16 bytes in.
+    const object = level.objects.find((_, index) => view.getInt16(level.objectsAt + 4 + index * 18 + 16, true) === last);
+    if (object === undefined) return null;
+    // A frame is a box, a place and a turn for each mesh, in one word when it is about a single axis.
+    const words = Math.max(view.getUint8(at + 5), 9 + object.meshCount);
+    const frame = new Uint8Array(words * 2);
+    for (let mesh = 0; mesh < object.meshCount; mesh++) new DataView(frame.buffer).setUint16((9 + mesh) * 2, 0x4000, true);
+    const out = new Uint8Array(data.length + frame.length);
+    out.set(data.subarray(0, level.framesEnd));
+    out.set(frame, level.framesEnd);
+    out.set(data.subarray(level.framesEnd), level.framesEnd + frame.length);
+    const written = new DataView(out.buffer);
+    written.setUint8(at + 5, words);
+    written.setUint32(level.framesStart - 4, (level.framesEnd - level.framesStart) / 2 + words, true);
     return out;
 }
 
