@@ -27,6 +27,7 @@ import { migrateOutfits } from './outfits.ts';
 import { LEGACY_MARKER } from './legacy.ts';
 import { splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
+import { keepObjectLight } from './objectlight.ts';
 import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
@@ -118,6 +119,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...settleSoundTables(data.files, options.modDir));
     notes.push(...keepPlainColours(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...endSunsets(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...keepObjectLight(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...foldFaces(data.files, options.modDir));
     notes.push(...paintSolidFaces(data.files, options.modDir, options.upload));
     notes.push(...keepMissingPictures(data.files, options.modDir, options.upload));
