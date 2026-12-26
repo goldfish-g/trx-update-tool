@@ -720,8 +720,9 @@ export function blackenSkyFloor(data: Uint8Array, floorFirst: boolean): boolean 
 
     // A plain face has the number of its palette entry in the high byte. TRX
     // takes the top bit of that for a face with two sides.
+    const isBlack = (entry: number): boolean => data.subarray(PALETTE_16_AT + entry * 4, PALETTE_16_AT + entry * 4 + 3).every((channel) => channel === 0);
     let black = 0;
-    while (black < 128 && data.subarray(PALETTE_16_AT + black * 4, PALETTE_16_AT + black * 4 + 3).some((channel) => channel !== 0)) black++;
+    while (black < 128 && !isBlack(black)) black++;
     if (black === 128) return false;
 
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -737,7 +738,7 @@ export function blackenSkyFloor(data: Uint8Array, floorFirst: boolean): boolean 
         const triangles = view.getInt16(at, true);
         for (let i = 0; i < triangles - SKY_LID; i++) {
             const colour = at + 2 + (i + (floorFirst ? 0 : SKY_LID)) * 8 + 6;
-            if (view.getUint16(colour, true) >> 8 === black) continue;
+            if (isBlack((view.getUint16(colour, true) >> 8) & 0x7f)) continue;
             view.setUint16(colour, black << 8, true);
             changed = true;
         }
