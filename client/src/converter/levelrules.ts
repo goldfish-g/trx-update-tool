@@ -20,6 +20,7 @@ import { parseTR2Script } from './tombpc.ts';
 import type { BaseGame } from './basegame.ts';
 import type { GameConditions } from './weather.ts';
 import type { MappedFile } from './types.ts';
+import { SNOW_SEVERITY } from './weatherlook.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
@@ -321,6 +322,10 @@ function tr3Rules(
                 '  room.cold = true',
                 'end',
             );
+        }
+        // A saved game says itself how heavy it snows.
+        if (applies(0, true) && conditions?.levels[num]?.conditions.weather_type === 'snow') {
+            push(s.levelStart, key, `if not is_save then trx.weather.severity = ${SNOW_SEVERITY} end`);
         }
         if (applies(0, true) && num === 18) {
             push(s.levelStart, key,

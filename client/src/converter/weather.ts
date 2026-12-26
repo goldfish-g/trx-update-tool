@@ -26,6 +26,7 @@ import { findBytes, madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
 import { hexColor, parseTR2Script } from './tombpc.ts';
 import type { Conditions, MappedFile } from './types.ts';
+import { keepWeatherLook } from './weatherlook.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
@@ -96,6 +97,8 @@ type Rules = {
     /** Whether the script has a say. */
     commands: boolean;
     water: number[];
+    /** Whether the rain is the community's (weatherlook.ts). */
+    brightRain: boolean;
 };
 
 /** The rules of the program a game brings, or the retail one's for a game without any. */
@@ -103,12 +106,12 @@ function programRules(upload: readonly MappedFile[]): Rules {
     const named = (end: string) => upload.filter((file) => file.path.toLowerCase().endsWith(end));
     const programs = named('.exe').filter((file) => has(file.data, READS_SCRIPT));
     const program = (programs.find((file) => /(?:^|\/)tomb3\.exe$/i.test(file.path)) ?? programs[0])?.data;
-    const retail: Rules = { byPlace: RETAIL, commands: false, water: [] };
+    const retail: Rules = { byPlace: RETAIL, commands: false, water: [], brightRain: false };
     if (!program) return retail;
-    if (has(program, COMMUNITY)) return { byPlace: {}, commands: true, water: waterColors(program) };
+    if (has(program, COMMUNITY)) return { byPlace: {}, commands: true, water: waterColors(program), brightRain: true };
     const library = named('.dll').find((file) =>
         has(file.data, COMMUNITY) && has(program, encoder.encode(file.path.split('/').pop()!.toLowerCase())))?.data;
-    if (library) return { byPlace: LIBRARY, commands: false, water: waterColors(library) };
+    if (library) return { byPlace: LIBRARY, commands: false, water: waterColors(library), brightRain: true };
     // The build without weather still knows the cold, in one of the same places.
     if (compares(program, 16, 17) && !compares(program, 16, 19)) {
         const dry = Object.entries(RETAIL).map(([place, { weather_type: _, ...rest }]) => [place, rest]);
@@ -121,6 +124,8 @@ export type GameConditions = {
     /** The level files the script names, and what each gets. */
     levels: { file: string; conditions: Conditions }[];
     cutscenes: { file: string; conditions: Conditions }[];
+    /** Whether the rain is the community's, which TRX has as a setting (weatherlook.ts). */
+    brightRain: boolean;
 };
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop()!.toLowerCase();
@@ -131,7 +136,7 @@ export function gameConditions(files: readonly MappedFile[], modDir: string, gam
     const file = files.find((f) => f.path === `games/${modDir}/tombpc.dat`);
     const script = file ? parseTR2Script(file.data, 3) : null;
     if (!script) return null;
-    const { byPlace, commands, water } = programRules(upload);
+    const { byPlace, commands, water, brightRain } = programRules(upload);
     const at = (place: number, said: Conditions): Conditions => {
         const color = water[place] ?? USUAL_WATER;
         return {
@@ -146,6 +151,7 @@ export function gameConditions(files: readonly MappedFile[], modDir: string, gam
             const { place, conditions } = script.cutsceneConditions[i];
             return { file: fileName(name), conditions: at(place, conditions) };
         }),
+        brightRain,
     };
 }
 
@@ -182,6 +188,7 @@ export function keepWeather(files: MappedFile[], modDir: string, conditions: Gam
     // Nobody walks a cutscene's floors.
     give(flow.cutscenes, conditions.cutscenes, ['weather_type', 'water_particles', 'water_color']);
     if (given.size === 0) return [];
+    keepWeatherLook(files, modDir, [flow.levels ?? [], flow.cutscenes ?? []].flat(), conditions.brightRain);
     file.data = encoder.encode(JSON.stringify(flow, null, 4));
     const list = [...given].map(([what, n]) => `${what} in ${n}`).join(', ');
     return [`Gave its levels and cutscenes what the original program did by itself: ${list}.`];
