@@ -38,6 +38,14 @@ const SHOAL_RANGES: Record<number, [number, number, number][]> = {
     7: [[16, 8, 16], [4, 5, 8]],
 };
 
+// Where the original games have the creatures that side with Lara or against
+// her allies, for a game that takes a level from there instead of bringing it.
+const ORIGINAL_SIDES: Record<string, string[]> = {
+    monastry: ['monk_1', 'monk_2', 'bandit_1', 'bandit_2'],
+    jungle: ['monkey'],
+    crash: ['sthpac_mercenary'],
+};
+
 /** The levels a rule may write a script for. */
 type Levels = {
     /** Each level's number in the script it was made for. */
@@ -46,7 +54,7 @@ type Levels = {
     names: string[];
     /** The level files the game brings. */
     data: Map<string, LevelData>;
-    /** The objects a level file the game brings has loaded. */
+    /** The objects a level has loaded, or null for one the game does not bring. */
     loaded: (key: string) => Set<number> | null;
 };
 
@@ -76,10 +84,13 @@ function side(s: Scripts, key: string, allies: string[], targets: string[] = [])
     push(s.level, key, ...allies.map((name) => add('add_ally', name)), ...targets.map((name) => add('add_ally_target', name)));
 }
 
-/** The levels that have, or may have, one of these creatures: a level file the game does not bring may have any. */
+/** The levels with one of these creatures. */
 function levelsWith(levels: Levels, gameVersion: number, creatures: string[]): string[] {
     const ids = new Set(creatures.map((name) => objectNumber(gameVersion, name)));
-    return levels.names.filter((key) => levels.data.get(key)?.items.some((item) => ids.has(item.objectId)) ?? true);
+    return levels.names.filter((key) => {
+        const level = levels.data.get(key);
+        return level ? level.items.some((item) => ids.has(item.objectId)) : creatures.some((name) => ORIGINAL_SIDES[key]?.includes(name));
+    });
 }
 
 function levelKey(path: string): string {
@@ -173,18 +184,9 @@ function tr3Rules(
     if (applies(2)) {
         const tiger = objectNumber(3, 'tiger');
         for (const key of levelsWith(levels, 3, ['monkey'])) {
+            // The original game has its tigers in the jungle too.
             const loaded = levels.loaded(key);
-            if (loaded === null) {
-                // Its file comes from the original game, so only TRX can tell.
-                push(s.levelStart, key,
-                    'local tiger = object("tiger")',
-                    'if tiger ~= nil and tiger.loaded and id("monkey") ~= nil then',
-                    '  trx.creatures.add_ally(id("monkey"))',
-                    'end',
-                );
-            } else if (tiger !== null && loaded.has(tiger)) {
-                side(s, key, ['monkey']);
-            }
+            if (loaded === null || (tiger !== null && loaded.has(tiger))) side(s, key, ['monkey']);
         }
     }
     // The South Pacific mercenary was on Lara's side.
