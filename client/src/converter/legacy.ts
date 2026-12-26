@@ -555,7 +555,8 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
 
     const laraInjections = LARA_INJECTIONS[gameVersion] ?? [];
     const withLara = (list: string[]): string[] => [...list, ...laraInjections.filter((name) => !list.includes(name))];
-    out.injections = withLara(injections(old.injections) ?? []);
+    const gameInjections = injections(old.injections) ?? [];
+    out.injections = withLara(gameInjections);
 
     // Old level numbers, for the events that named levels by them.
     const cutsceneIds = new Map<number, number>();
@@ -656,7 +657,10 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
             delete level.draw_distance_max;
         }
         level.sequence = sequence(original.sequence);
-        const own = injections(original.injections);
+        // One the game's list has too would work a second time, after Lara's
+        // injections and on their meshes, which TRX stops at where they lack
+        // the vertices it moves.
+        const own = injections(original.injections)?.filter((name) => original.inherit_injections === false || !gameInjections.includes(name));
         if (own !== undefined) level.injections = own;
 
         if (type === 'title') {
