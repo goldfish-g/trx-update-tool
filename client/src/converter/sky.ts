@@ -11,40 +11,32 @@
 // Only games made for the original program get the black. In a game made with
 // TRX the builder saw the sky as it is.
 
-import { parseJSON5 } from './json5.ts';
 import { blackenSkyFloor } from './level.ts';
+import { parseTR2Script } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
 
 /** A TRX game flow, or one of the engines before it. */
 const TRX_GAME_FLOW = /gameflow[^/]*\.json5?$/i;
 
-/** The place of the Meteorite Cavern among the levels, whose sky has its lower faces first. */
-const CAVERN = 19;
+/** The Meteorite Cavern, whose sky has its lower faces first. The original program knows it by its place among the levels. */
+const CAVERN = { place: 19, file: 'chamber.tr2' };
 
 export function blackenSkies(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): string[] {
     if (gameVersion !== 3 || upload.some((file) => TRX_GAME_FLOW.test(file.path))) return [];
     const prefix = `games/${modDir}/`;
-    const cavern = levelAt(files.find((file) => file.path === `${prefix}gameflow.json5`), CAVERN);
+    const script = files.find((file) => file.path === `${prefix}tombpc.dat`);
+    const names = script ? parseTR2Script(script.data, 3)?.filenames : undefined;
+    const cavern = names ? names[CAVERN.place] : CAVERN.file;
     const notes: string[] = [];
     for (const file of files) {
         if (!file.path.startsWith(prefix)) continue;
         const path = file.path.slice(prefix.length);
         if (!/^(?:levels|cuts)\/[^/]+$/.test(path)) continue;
         const data = file.data.slice();
-        if (!blackenSkyFloor(data, path === cavern)) continue;
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        if (!blackenSkyFloor(data, name.toLowerCase() === cavern?.split(/[\\/]/).pop()?.toLowerCase())) continue;
         file.data = data;
-        notes.push(`Made the sky of ${path.slice(path.lastIndexOf('/') + 1)} black below the horizon, as the original program does.`);
+        notes.push(`Made the sky of ${name} black below the horizon, as the original program does.`);
     }
     return notes;
-}
-
-/** The file of the level at that place of the game flow. */
-function levelAt(flow: MappedFile | undefined, place: number): string | null {
-    try {
-        const { levels } = parseJSON5(new TextDecoder().decode(flow?.data)) as { levels?: { path?: unknown }[] };
-        const path = levels?.[place]?.path;
-        return typeof path === 'string' ? path : null;
-    } catch {
-        return null;
-    }
 }
