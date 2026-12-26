@@ -28,7 +28,7 @@ export function currentInjectionName(name: string): string {
 }
 
 /** The id git gives a file's contents, cut to the 16 hex digits STOCK_BLOBS keeps. */
-async function blobId(data: Uint8Array): Promise<string> {
+export async function blobId(data: Uint8Array): Promise<string> {
     const head = encoder.encode(`blob ${data.length}\0`);
     const all = new Uint8Array(head.length + data.length);
     all.set(head);
