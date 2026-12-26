@@ -1226,13 +1226,13 @@ export function foldUntexturedFaces(data: Uint8Array): number {
 /**
  * Reads on from the sprites of a Tomb Raider II or III level to behind its
  * animated textures, where Tomb Raider III keeps the textures. Returns where
- * the sprites start, and the textures that take turns.
+ * the sprites and the sound sources start, and the textures that take turns.
  */
-function skipToTextures(r: Reader): { sprites: Records; animated: number[][] } {
+function skipToTextures(r: Reader): { sprites: Records; sources: Records; animated: number[][] } {
     const sprites = records(r, 16);
     r.arr32(8); // sprite sequences
     r.arr32(16); // cameras
-    r.arr32(16); // sound sources
+    const sources = records(r, 16);
     const boxes = r.s32();
     r.skip(boxes * 8);
     r.arr32(2); // overlaps
@@ -1249,7 +1249,7 @@ function skipToTextures(r: Reader): { sprites: Records; animated: number[][] } {
     }
     r.at = end;
     r.skip(0);
-    return { sprites, animated };
+    return { sprites, sources, animated };
 }
 
 type Records = { at: number; count: number };
@@ -1426,4 +1426,99 @@ function eachTexel(area: Area, margin: number, visit: (texel: number) => void): 
             if (inside) visit(y * 256 + x);
         }
     }
+}
+
+/** How many sounds TRX reads in the table of a Tomb Raider III level, as the original program does. */
+const SOUNDS = 370;
+
+/** Sounds the original has none for and TRX has no name for: only a level itself plays them. */
+const SPARE_SOUNDS = [369, 368, 367, 366, 365, 364, 363];
+
+/** An animation's command to play a sound, and how many words of its own each command has. */
+const PLAY_SOUND = 5;
+const COMMAND_WORDS: Record<number, number> = { 1: 3, 2: 2, [PLAY_SOUND]: 2, 6: 2 };
+
+/**
+ * A Tomb Raider III level with a sound table of the usual size, or null where
+ * it has that already. A longer one is known by the file's end: read with the
+ * usual size the file is too short, and with the real one it ends exactly
+ * behind the samples. Sounds behind the usual ones that the level has get spare
+ * numbers, and so does what plays them, its animations and sound sources.
+ */
+export function shortenSoundTable(data: Uint8Array): Uint8Array | null {
+    const level = readLevelObjects(data);
+    if (level === null || level.gameVersion !== 3) return null;
+    let commands: Records;
+    let animations: Records;
+    let sources: Records;
+    let table: number;
+    try {
+        const r = new Reader(data);
+        r.at = level.animationsAt;
+        animations = records(r, 32);
+        r.arr32(6); // animation changes
+        r.arr32(8); // animation ranges
+        commands = records(r, 2);
+        r.at = level.objectsEnd;
+        r.arr32(32); // static objects
+        ({ sources } = skipToTextures(r));
+        r.arr32(20); // textures
+        r.arr32(24); // items
+        r.skip(8192); // light map
+        r.arr16(16); // cinematic frames
+        r.arr16(1); // demo data
+        table = r.at;
+    } catch {
+        return null;
+    }
+
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const detailsOf = (sound: number): number => view.getInt16(table + sound * 2, true);
+    // How many bytes the file has left behind its samples, or null where a table of this size cannot be right.
+    const left = (sounds: number): number | null => {
+        try {
+            const r = new Reader(data);
+            r.at = table + sounds * 2;
+            const details = r.arr32(8);
+            r.arr32(4); // samples
+            for (let sound = 0; sound < sounds; sound++) if (detailsOf(sound) >= details) return null;
+            return data.length - r.at;
+        } catch {
+            return null;
+        }
+    };
+    if (left(SOUNDS) !== null) return null;
+    let sounds = SOUNDS + 1;
+    while (left(sounds) !== 0) if (++sounds > 2 * SOUNDS) return null;
+
+    // Where the level plays which sound. The two top bits of a command's say when it plays.
+    const plays: { at: number; sound: number }[] = [];
+    for (let i = 0; i < animations.count; i++) {
+        let count = view.getUint16(animations.at + i * 32 + 28, true);
+        let word = view.getUint16(animations.at + i * 32 + 30, true);
+        for (; count > 0 && word + 2 < commands.count; count--) {
+            const command = view.getInt16(commands.at + word * 2, true);
+            if (command === PLAY_SOUND) {
+                const at = commands.at + (word + 2) * 2;
+                plays.push({ at, sound: view.getUint16(at, true) & 0x3fff });
+            }
+            word += 1 + (COMMAND_WORDS[command] ?? 0);
+        }
+    }
+    for (let i = 0; i < sources.count; i++) {
+        const at = sources.at + i * 16 + 12;
+        plays.push({ at, sound: view.getUint16(at, true) });
+    }
+
+    const extra = Array.from({ length: sounds - SOUNDS }, (_, i) => SOUNDS + i).filter((sound) => detailsOf(sound) >= 0);
+    const spare = SPARE_SOUNDS.filter((sound) => detailsOf(sound) < 0 && !plays.some((play) => play.sound === sound));
+    if (extra.length > spare.length) return null;
+    const out = data.slice();
+    const outView = new DataView(out.buffer);
+    extra.forEach((sound, i) => outView.setInt16(table + spare[i] * 2, detailsOf(sound), true));
+    // Two animations may share a command.
+    const moved = new Map(plays.filter((play) => extra.includes(play.sound)).map((play) => [play.at, spare[extra.indexOf(play.sound)]]));
+    for (const [at, sound] of moved) outView.setUint16(at, (outView.getUint16(at, true) & 0xc000) | sound, true);
+    out.copyWithin(table + SOUNDS * 2, table + sounds * 2);
+    return out.slice(0, out.length - (sounds - SOUNDS) * 2);
 }

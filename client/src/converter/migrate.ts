@@ -18,6 +18,7 @@ import { addMissingFrames } from './frames.ts';
 import { applyLevelRules } from './levelrules.ts';
 import { keepLighting } from './lighting.ts';
 import { blackenSkies } from './sky.ts';
+import { settleSoundTables } from './soundtable.ts';
 import { endSunsets } from './sunset.ts';
 import { baseGame } from './basegame.ts';
 import { CURRENT_RELEASE, detectRelease, migrateScripts, settleStockScripts } from './lua.ts';
@@ -114,6 +115,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...fitMeshEdits(data.files, options.modDir));
     notes.push(...addMissingFrames(data.files, options.modDir));
+    notes.push(...settleSoundTables(data.files, options.modDir));
     notes.push(...keepPlainColours(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...endSunsets(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...foldFaces(data.files, options.modDir));
