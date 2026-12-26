@@ -18,6 +18,7 @@ import { LEGACY_MARKER } from './legacy.ts';
 import { clearEndLevelParameters, readLevel, readLevelObjects, type LevelData } from './level.ts';
 import { parseTR2Script } from './tombpc.ts';
 import type { BaseGame } from './basegame.ts';
+import type { GameConditions } from './weather.ts';
 import type { MappedFile } from './types.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -141,6 +142,7 @@ function tr3Rules(
     applies: (removedIn: number, classicOnly?: boolean) => boolean,
     levels: Levels,
     lostArtifact: boolean,
+    conditions: GameConditions | null,
 ): void {
     const quest = '{ "quest_item_1", "quest_item_2", "quest_item_3", "quest_item_4" }';
 
@@ -310,7 +312,9 @@ function tr3Rules(
         if (applies(0, true) && allies[num]) {
             side(s, key, allies[num]);
         }
-        if (applies(0, true) && (num === 16 || num === 17)) {
+        // The program a game brings may leave the cold to the script (weather.ts).
+        const cold = conditions ? conditions.levels[num]?.conditions.cold : num === 16 || num === 17;
+        if (applies(0, true) && cold) {
             push(s.levelStart, key,
                 'for _, room in pairs(trx.rooms) do',
                 '  room.damaging = room.underwater',
@@ -395,6 +399,7 @@ export function applyLevelRules(
     gameVersion: number,
     release: number | null,
     base: BaseGame,
+    conditions: GameConditions | null,
 ): LevelRules {
     const prefix = `games/${modDir}/`;
     const notes: string[] = [];
@@ -471,7 +476,7 @@ export function applyLevelRules(
             'end',
         );
     }
-    if (gameVersion === 3) tr3Rules(s, applies, levels, base.lostArtifact);
+    if (gameVersion === 3) tr3Rules(s, applies, levels, base.lostArtifact, conditions);
     else if (gameVersion === 2) tr2Rules(s, applies, levels);
     else tr1Rules(s, applies);
 

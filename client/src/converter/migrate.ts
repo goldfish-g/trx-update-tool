@@ -27,6 +27,7 @@ import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from '.
 import { keepOwnPresets, keepStartingSettings } from './settings.ts';
 import { carryEngineStrings, settleTranslations } from './strings.ts';
 import type { MappedFile } from './types.ts';
+import { gameConditions, keepWeather } from './weather.ts';
 
 export type MigrationResult = {
     files: MappedFile[];
@@ -79,7 +80,8 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     const scripts = migrateScripts(stockScripts.files, options.modDir, options.gameVersion, guess.release, base.gameScript, stockScripts.current);
     notes.push(...scripts.notes);
     notes.push(...await migrateOutfits(scripts.files, options.modDir, guess.release, options.gameVersion));
-    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base);
+    const conditions = gameConditions(scripts.files, options.modDir, options.gameVersion, options.upload);
+    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions);
     notes.push(...rules.notes);
     const data = await migrateDataFiles(rules.files, options.modDir, options.gameVersion, guess.release);
     notes.push(...data.notes);
@@ -87,6 +89,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...keepStartingSettings(data.files, options.modDir, options.gameVersion));
     notes.push(...keepLighting(data.files, options.modDir, options.gameVersion, options.upload, guess.release));
     notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...keepWeather(data.files, options.modDir, conditions, options.upload));
     const presets = await keepOwnPresets(data.files, options.modDir);
     notes.push(...presets.notes);
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
