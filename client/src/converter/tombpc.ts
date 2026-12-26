@@ -1,5 +1,5 @@
 import { STATS_BACKGROUND } from './objects.ts';
-import type { ScriptInfo } from './types.ts';
+import type { Conditions, ScriptInfo } from './types.ts';
 
 const GFE = {
     PICTURE:          0x0000,
@@ -25,9 +25,17 @@ const GFE = {
     NUM_SECRETS:      0x0014,
     KILL_TO_COMPLETE: 0x0015,
     REMOVE_AMMO:      0x0016,
+    // The community's tomb3.exe (weather.ts) added the rest.
+    RAIN:             0x0017,
+    SNOW:             0x0018,
+    WATER_PARTICLES:  0x0019,
+    COLD:             0x001A,
+    DEATH_TILE:       0x001B,
+    WATER_COLOR:      0x001C,
 } as const;
 
-const GFE_HAS_ARG: Record<number, number> = {
+/** How many values follow an opcode. */
+const GFE_ARGS: Record<number, number> = {
     [GFE.PICTURE]:     1,
     [GFE.PLAY_FMV]:    1,
     [GFE.START_LEVEL]: 1,
@@ -41,6 +49,8 @@ const GFE_HAS_ARG: Record<number, number> = {
     [GFE.ADD_TO_INV]:  1,
     [GFE.START_ANIM]:  1,
     [GFE.NUM_SECRETS]: 1,
+    [GFE.DEATH_TILE]:  1,
+    [GFE.WATER_COLOR]: 2,
 };
 
 // The objects a script gives by number, under the names TRX knows them by.
@@ -112,11 +122,18 @@ const TR3_INV_KEYS: string[] = [
 interface Opcode {
     op: number;
     arg: number;
+    /** The second value, of the one opcode that has two. */
+    high: number;
 }
 
 interface TranslatedSequence {
     sequence: Record<string, unknown>[];
     music_track: number;
+}
+
+/** A color as TRX's game flow writes it, from its red, green and blue in one number. */
+export function hexColor(rgb: number): string {
+    return '#' + (rgb & 0xffffff).toString(16).padStart(6, '0').toUpperCase();
 }
 
 export function parseTR2Script(rawData: Uint8Array, gameVersion: number): ScriptInfo | null {
@@ -191,12 +208,12 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             for (let p = sStart; p + 1 < sEnd; ) {
                 const op = view.getUint16(p, true); p += 2;
                 if (op === GFE.END_SEQ) break;
-                let arg = -1;
-                if (GFE_HAS_ARG[op]) {
-                    arg = (p + 1 < sEnd) ? view.getUint16(p, true) : -1;
+                const args: number[] = [];
+                for (let i = 0; i < (GFE_ARGS[op] ?? 0); i++) {
+                    args.push((p + 1 < sEnd) ? view.getUint16(p, true) : -1);
                     p += 2;
                 }
-                ops.push({ op: op, arg: arg });
+                ops.push({ op: op, arg: args[0] ?? -1, high: args[1] ?? -1 });
             }
             return ops;
         }
@@ -305,6 +322,49 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             return { sequence: sequence, music_track: musicTrack };
         }
 
+        // What the community's commands set holds from there to the end of
+        // the sequence, and a level takes what is set as it starts. The
+        // place stays that of the last level started, in a cutscene too.
+        const conditions: Conditions[] = [];
+        const cutsceneConditions: { place: number; conditions: Conditions }[] = [];
+        for (let i = 0; i < numLevels; i++) conditions.push({});
+        for (let i = 0; i < numCutscenes; i++) cutsceneConditions.push({ place: 0, conditions: {} });
+        let place = 0;
+        function followConditions(ops: Opcode[]): void {
+            const set: Conditions = {};
+            for (const { op, arg, high } of ops) {
+                switch (op) {
+                case GFE.RAIN:
+                    set.weather_type = 'rain';
+                    break;
+                case GFE.SNOW:
+                    set.weather_type = 'snow';
+                    break;
+                case GFE.WATER_PARTICLES:
+                    set.water_particles = true;
+                    break;
+                case GFE.COLD:
+                    set.cold = true;
+                    break;
+                case GFE.DEATH_TILE:
+                    if (arg === 1) set.death_tile = 'rapids';
+                    else if (arg === 2) set.death_tile = 'electric';
+                    else delete set.death_tile;
+                    break;
+                case GFE.WATER_COLOR:
+                    if (high >= 0) set.water_color = hexColor(high << 16 | arg);
+                    break;
+                case GFE.START_LEVEL:
+                    place = arg;
+                    if (arg >= 0 && arg < numLevels) conditions[arg] = { ...set };
+                    break;
+                case GFE.CUTSCENE:
+                    if (arg >= 0 && arg < numCutscenes) cutsceneConditions[arg] = { place, conditions: { ...set } };
+                    break;
+                }
+            }
+        }
+
         const musicTracks: number[] = [];
         const sequences: (Record<string, unknown>[] | null)[] = [];
         for (let i = 0; i < numLevels; i++) {
@@ -320,6 +380,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
 
             const ops = readOpcodes(seq);
             const result = translateSequence(ops);
+            followConditions(ops);
 
             let levelTarget = -1;
             for (let i = 0; i < ops.length; i++) {
@@ -346,6 +407,8 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             fmvFiles: fmvBlock.strings,
             cutsceneFiles: cutsceneBlock.strings,
             cutsceneTracks: cutsceneTracks,
+            conditions: conditions,
+            cutsceneConditions: cutsceneConditions,
         };
     } catch {
         return null;
