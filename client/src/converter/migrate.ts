@@ -19,7 +19,7 @@ import { MUSIC_NOTE } from './gameflow.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
 import { keepOwnPresets, keepStartingSettings } from './settings.ts';
-import { carryEngineStrings } from './strings.ts';
+import { carryEngineStrings, settleTranslations } from './strings.ts';
 import type { MappedFile } from './types.ts';
 
 export type MigrationResult = {
@@ -96,6 +96,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs }));
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...keepMissingPictures(data.files, options.modDir, options.upload));
+    notes.push(...settleTranslations(data.files, options.modDir));
     checkPlayable(data.files, options.modDir, options.gameVersion);
 
     // Working files of the converter's own.
