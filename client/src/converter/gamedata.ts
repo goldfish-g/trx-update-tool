@@ -10,7 +10,7 @@ import type { GameVersion, MappedFile, Language } from './types.ts';
 const LEVEL_EXTS = ['.phd', '.tr2', '.psx', '.tub'];
 const MUSIC_EXTS = ['.flac', '.ogg', '.mp3', '.wav', '.wma'];
 const SFX_EXTS   = ['.sfx'];
-const FMV_EXTS   = ['.mp4', '.rpl', '.ogv', '.avi', '.fmv'];
+const FMV_EXTS   = ['.mp4', '.mkv', '.mpeg', '.avi', '.webm', '.ogv', '.rpl', '.fmv', '.bik'];
 const AUDIO_EXTS = ['.wad'];
 const REMASTER_SKIP_EXTS = ['.trg', '.dds', '.trm', '.pdp', '.map', '.tex'];
 const ROOT_MARKERS = ['data', 'datag', 'fmv', 'music', 'audio', 'cuts', 'tracks', 'sfx'];

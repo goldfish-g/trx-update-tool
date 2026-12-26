@@ -81,6 +81,21 @@ function baseName(path: string): string {
     return path.replace(/\\/g, '/').split('/').pop()!.toLowerCase();
 }
 
+/**
+ * Whether TRX takes longer to decode a film than it lasts, so that only its
+ * sound comes, over a black screen: one in HEVC of more than Full HD.
+ */
+function tooLargeFilm(data: Uint8Array): boolean {
+    const says = (at: number, name: string): boolean => [...name].every((letter, i) => data[at + i] === letter.charCodeAt(0));
+    // What an MP4 says of a track: its format, and a picture's width and height.
+    for (let at = data.indexOf(0x73); at >= 0; at = data.indexOf(0x73, at + 1)) {
+        if (!says(at, 'stsd') || !(says(at + 16, 'hvc1') || says(at + 16, 'hev1'))) continue;
+        const [width, height] = [at + 44, at + 46].map((i) => data[i] << 8 | data[i + 1]);
+        return width * height > 1920 * 1088;
+    }
+    return false;
+}
+
 export async function setupCustomGameflow(
     mappedFiles: MappedFile[],
     modDir: string,
@@ -301,9 +316,11 @@ async function buildGameflow(
 
                 // What the archive brought, by the name a script gives it.
                 const uploaded: Record<string, boolean> = {};
+                const films: string[] = [];
                 for (let i = 0; i < result.length; i++) {
                     if (result[i].path.indexOf(modPrefix) === 0) {
                         uploaded[baseName(result[i].path)] = true;
+                        if (result[i].path.startsWith(modPrefix + 'fmv/') && !tooLargeFilm(result[i].data)) films.push(baseName(result[i].path));
                     }
                 }
 
@@ -329,15 +346,19 @@ async function buildGameflow(
                 };
 
                 // Only the FMVs and cutscenes the archive brought can play,
-                // numbered as the gameflow lists them.
+                // numbered as the gameflow lists them. TR2Main plays
+                // intro.mp4 where the script says intro.rpl, even with both there.
                 const fmvIds: Record<number, number> = {};
                 gameflow.fmvs = [];
                 for (let i = 0; i < scriptInfo.fmvFiles.length; i++) {
-                    const base = baseName(scriptInfo.fmvFiles[i]);
-                    if (!uploaded[base]) continue;
+                    const stem = baseName(scriptInfo.fmvFiles[i]).replace(/\.[^.]*$/, '');
+                    const found = films.filter((name) => name.replace(/\.[^.]*$/, '') === stem);
+                    const base = found.find((name) => name.endsWith('.mp4')) ?? found[0];
+                    if (base === undefined) continue;
                     fmvIds[i] = gameflow.fmvs.length;
                     gameflow.fmvs.push({ path: base });
                 }
+                gameflow.title.sequence.unshift(...renumber(scriptInfo.titleFmvs.map((id) => ({ type: 'play_fmv', fmv_id: id }))));
                 const cutsceneIds: Record<number, number> = {};
                 gameflow.cutscenes = [];
                 for (let i = 0; i < scriptInfo.cutsceneFiles.length; i++) {
