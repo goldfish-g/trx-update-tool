@@ -7,7 +7,7 @@
 // ships; a file the builder changed is merged into the current one, so it
 // keeps both the builder's changes and what TRX has added since.
 
-import { BASE_FILES, BASE_INJECTIONS, OBJECT_NAMES } from '../templates/base/index.ts';
+import { BASE_FILES, BASE_INJECTIONS, CATALOG_NAMES } from '../templates/base/index.ts';
 import { getTemplate } from '../templates/index.ts';
 import { readLevelObjects, renumberObject } from './level.ts';
 import { GAME_STRING_IDS } from './history.generated.ts';
@@ -221,6 +221,23 @@ function freeTouchSettings(gameflow: AnyObj): number {
     return freed;
 }
 
+/**
+ * TRX 1.13 remembers every level Lara leaves as soon as the game flow holds
+ * a reset_hub event. Before, the event only took her keys and puzzle items
+ * away, and that only under the keep_plot_items rule; a level she came back
+ * to always started afresh, and its script set up what had been done there.
+ */
+function dropHubResets(gameflow: AnyObj): number {
+    let dropped = 0;
+    for (const level of Array.isArray(gameflow.levels) ? gameflow.levels : []) {
+        if (!isObject(level) || !Array.isArray(level.sequence)) continue;
+        const kept = level.sequence.filter((event: unknown) => !isObject(event) || event.type !== 'reset_hub');
+        dropped += level.sequence.length - kept.length;
+        level.sequence = kept;
+    }
+    return dropped;
+}
+
 function migrateGameflow(
     gameflow: AnyObj,
     release: number,
@@ -259,7 +276,7 @@ function migrateGameflow(
         } else if (isObject(node)) {
             for (const key of Object.keys(node)) {
                 const value = node[key];
-                if (key === 'water_color' && Array.isArray(value) && value.length === 3 && value.every((v) => typeof v === 'number')) {
+                if ((key === 'water_color' || key === 'fog_color') && Array.isArray(value) && value.length === 3 && value.every((v) => typeof v === 'number')) {
                     node[key] = '#' + value.map((v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
                     colors++;
                 } else {
@@ -269,7 +286,7 @@ function migrateGameflow(
         }
     };
     walkColors(gameflow);
-    if (colors > 0) notes.push(`Wrote ${colors} water color${colors === 1 ? '' : 's'} as hex text, which TRX reads now.`);
+    if (colors > 0) notes.push(`Wrote ${colors} water or fog color${colors === 1 ? '' : 's'} as hex text, which TRX reads now.`);
 
     // The places of the bars and counters, which the HUD's Lua declares now,
     // take underscores, as top_left. The HUD respells a dashed value as it
@@ -532,9 +549,9 @@ function parseCatalog(text: string): Row[] {
 }
 
 function knownNames(file: string): Set<string> {
-    const names = new Set<string>();
-    // Any object the engine knows may be in a game's object catalog.
-    if (file === 'catalog_objects.csv') for (const name of OBJECT_NAMES) names.add(name);
+    // Any name the engine knows may be in a game's catalog, whether or not a
+    // shipped one has it.
+    const names = new Set<string>(CATALOG_NAMES[file]);
     for (const game of ['tr1', 'tr2', 'tr3']) {
         for (const row of parseCatalog(BASE_FILES[`${game}/${file}`] ?? '')) names.add(row.name);
     }
@@ -624,6 +641,7 @@ export async function migrateDataFiles(
     await renameStockInjections(files, prefix, gameVersion, gameflowFile);
     const moved = relocateCatalogClashes(files, prefix, game, effective, gameVersion);
     if (moved > 0) notes.push(`Moved ${moved} of the game's own object${moved === 1 ? '' : 's'} out of catalog slots TRX has since given objects of its own.`);
+    const keepsPlotItems = files.some((f) => /\.lua$/i.test(f.path) && decoder.decode(f.data).includes('keep_plot_items'));
     const ownAnims = !gameflowFile || !/lara_animations\.bin/.test(decoder.decode(gameflowFile.data));
 
     for (const file of files) {
@@ -682,6 +700,9 @@ export async function migrateDataFiles(
             const gameflow = readJson(file);
             if (gameflow) {
                 migrateGameflow(gameflow, effective, gameVersion, scripts, notes);
+                if (effective < 13 && !keepsPlotItems && dropHubResets(gameflow) > 0) {
+                    notes.push('Lets every level start afresh when Lara comes back to it, as the TRX the game was made for did.');
+                }
                 writeJson(file, gameflow);
             }
         } else if (/^strings(-[\w-]+)?\.json5$/.test(rel)) {

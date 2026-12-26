@@ -79,8 +79,9 @@ The service runs on port `3001` (configurable via `PORT` env var).
 
 ## Keeping up with TRX
 
-The converter writes for the TRX it was last updated against, so these parts
-follow TRX's own files:
+The converter writes for the TRX it was last updated against, now TRX 1.13, so
+these parts follow TRX's own files. Run the scripts against a checkout of the
+new release with all of TRX's tags:
 
 - `client/src/templates/tr*-level/` mirror TRX's
   `data/trx/ship/games/tr*-level/` game flows. Keep their injection lists in
@@ -99,8 +100,9 @@ follow TRX's own files:
     file replaces the shipped one, so the outfit made of a level's own meshes
     is written beside the shipped ones.
   - `client/src/templates/base/`: the catalogs, weapons and inventory ring of
-    TR1-3, and the names of their injections. A game's own copy of one of
-    these is merged into TRX's current one, so it keeps what TRX has added.
+    TR1-3, the names of their injections, and every name TRX's catalogs may
+    use. A game's own copy of one of these is merged into TRX's current one,
+    so it keeps what TRX has added.
 
   ```bash
   node scripts/copy-trx-files.mjs ../TRX
@@ -114,13 +116,35 @@ follow TRX's own files:
   ```bash
   node scripts/extract-history.mjs ../TRX
   ```
+- Three more files come from the same history: `stockfields.generated.ts`
+  (what the weapons and ring files of each release held, which tells what a
+  game's copy leaves out on purpose), `strings.generated.ts` (every text TRX
+  ever gave its strings, which tells a builder's own) and
+  `legacy.generated.ts` (the string ids of the engines before TRX).
+
+  ```bash
+  node scripts/extract-stock-fields.mjs ../TRX
+  node scripts/extract-strings.mjs ../TRX
+  node scripts/extract-legacy.mjs ../TRX
+  ```
+- `client/src/converter/stockpictures.generated.ts` lists TRX's own pictures.
+  They are not in its repository: give the script the files of an engine build
+  or of `tools/download_assets`.
+
+  ```bash
+  node scripts/extract-stock-pictures.mjs <directory with games/<game>/images>
+  ```
+- `CURRENT_RELEASE` in `client/src/converter/lua.ts` is the TRX 1.x release a
+  game counts as made for when nothing tells. Raise it with every release.
 - `client/src/converter/lua/trx_compat.lua` lets a script written for an older
   TRX run on the current one. The converter tells which TRX a game was made
   for from the version its executable states, or else from what its scripts
   and game flow use, and starts each of its scripts with a line handing it the
   API of that release. When TRX changes its Lua API, add the change there,
   gated on the release that made it, as `docs/trx/MIGRATING.md` describes it.
-
+  What the guide says of game flows goes into `datafiles.ts`. Not every change
+  that reaches an old level is in the guide's words: compare the Lua API, the
+  game flow's events and the level scripts TRX ships of both releases too.
 - `client/src/converter/levelrules.ts` writes into a game's scripts what the
   original engines did by themselves: tomb2.exe and tomb3.exe decided some
   behaviour by the level's place in the script or by a trigger's timer, which

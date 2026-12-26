@@ -15,7 +15,7 @@
 import { BASE_FILES } from '../templates/base/index.ts';
 import { parseJSON5 } from './json5.ts';
 import { LEGACY_MARKER } from './legacy.ts';
-import { clearEndLevelParameters, readLevel, type LevelData } from './level.ts';
+import { clearEndLevelParameters, readLevel, readLevelObjects, type LevelData } from './level.ts';
 import { parseTR2Script } from './tombpc.ts';
 import type { BaseGame } from './basegame.ts';
 import type { MappedFile } from './types.ts';
@@ -38,6 +38,26 @@ const SHOAL_RANGES: Record<number, [number, number, number][]> = {
     7: [[16, 8, 16], [4, 5, 8]],
 };
 
+// Where the original games have the creatures that side with Lara or against
+// her allies, for a game that takes a level from there instead of bringing it.
+const ORIGINAL_SIDES: Record<string, string[]> = {
+    monastry: ['monk_1', 'monk_2', 'bandit_1', 'bandit_2'],
+    jungle: ['monkey'],
+    crash: ['sthpac_mercenary'],
+};
+
+/** The levels a rule may write a script for. */
+type Levels = {
+    /** Each level's number in the script it was made for. */
+    numbers: Map<string, number>;
+    /** Every level the game names, those it takes from the original game among them. */
+    names: string[];
+    /** The level files the game brings. */
+    data: Map<string, LevelData>;
+    /** The objects a level has loaded, or null for one the game does not bring. */
+    loaded: (key: string) => Set<number> | null;
+};
+
 type Scripts = {
     /** Set up each time a level of the game starts. */
     gameStart: string[];
@@ -51,6 +71,26 @@ function push(map: Map<string, string[]>, key: string, ...lines: string[]): void
     const list = map.get(key) ?? [];
     list.push(...lines);
     map.set(key, list);
+}
+
+/**
+ * Puts creatures on Lara's side, or makes them the enemies of those who are.
+ * A level's script does so at its top level, which is all TRX runs of it when
+ * it counts the kills a level holds: allies registered in on_game_start would
+ * count as enemies there (docs/trx/MIGRATING.md, version 1.12 to 1.13).
+ */
+function side(s: Scripts, key: string, allies: string[], targets: string[] = []): void {
+    const add = (call: string, name: string) => `if id("${name}") ~= nil then trx.creatures.${call}(id("${name}")) end`;
+    push(s.level, key, ...allies.map((name) => add('add_ally', name)), ...targets.map((name) => add('add_ally_target', name)));
+}
+
+/** The levels with one of these creatures. */
+function levelsWith(levels: Levels, gameVersion: number, creatures: string[]): string[] {
+    const ids = new Set(creatures.map((name) => objectNumber(gameVersion, name)));
+    return levels.names.filter((key) => {
+        const level = levels.data.get(key);
+        return level ? level.items.some((item) => ids.has(item.objectId)) : creatures.some((name) => ORIGINAL_SIDES[key]?.includes(name));
+    });
 }
 
 function levelKey(path: string): string {
@@ -99,8 +139,7 @@ function block(raw: string[], start: string[]): string {
 function tr3Rules(
     s: Scripts,
     applies: (removedIn: number, classicOnly?: boolean) => boolean,
-    levels: Map<string, number>,
-    data: Map<string, LevelData>,
+    levels: Levels,
     lostArtifact: boolean,
 ): void {
     const quest = '{ "quest_item_1", "quest_item_2", "quest_item_3", "quest_item_4" }';
@@ -143,19 +182,19 @@ function tr3Rules(
     }
     // TRX 1.2: Monkeys left Lara be wherever there was a tiger.
     if (applies(2)) {
-        s.gameStart.push(
-            'local tiger = object("tiger")',
-            'if tiger ~= nil and tiger.loaded and id("monkey") ~= nil then',
-            '  trx.creatures.add_ally(id("monkey"))',
-            'end',
-        );
+        const tiger = objectNumber(3, 'tiger');
+        for (const key of levelsWith(levels, 3, ['monkey'])) {
+            // The original game has its tigers in the jungle too.
+            const loaded = levels.loaded(key);
+            if (loaded === null || (tiger !== null && loaded.has(tiger))) side(s, key, ['monkey']);
+        }
     }
     // The South Pacific mercenary was on Lara's side.
     if (applies(0, true)) {
-        s.gameStart.push('if id("sthpac_mercenary") ~= nil then trx.creatures.add_ally(id("sthpac_mercenary")) end');
+        for (const key of levelsWith(levels, 3, ['sthpac_mercenary'])) side(s, key, ['sthpac_mercenary']);
     }
 
-    for (const [key, num] of levels) {
+    for (const [key, num] of levels.numbers) {
         // TRX 1.8: picking up an artefact ended the level, except in the
         // last one, and in The Lost Artifact the fifth.
         if (applies(8) && num !== 19 && !(lostArtifact && num === 4)) {
@@ -243,7 +282,7 @@ function tr3Rules(
         }
         if (applies(8) && (num === 14 || num === 15)) {
             // A patrol marker standing on an enemy stayed, as a place to go.
-            const level = data.get(key);
+            const level = levels.data.get(key);
             const patrol = objectNumber(3, 'ai_patrol_1');
             const spots = level && patrol !== null ? level.items.filter((i) => i.objectId === patrol) : [];
             if (spots.length > 0) {
@@ -269,7 +308,7 @@ function tr3Rules(
         // from the first release that knew these creatures.
         const allies: Record<number, string[]> = { 11: ['punk_1'], 14: ['prisoner'], 15: ['prisoner'], 17: ['rx_worker_3'] };
         if (applies(0, true) && allies[num]) {
-            push(s.levelStart, key, ...allies[num].map((a) => `if id("${a}") ~= nil then trx.creatures.add_ally(id("${a}")) end`));
+            side(s, key, allies[num]);
         }
         if (applies(0, true) && (num === 16 || num === 17)) {
             push(s.levelStart, key,
@@ -291,18 +330,13 @@ function tr3Rules(
     }
 }
 
-function tr2Rules(s: Scripts, applies: (removedIn: number, classicOnly?: boolean) => boolean): void {
+function tr2Rules(s: Scripts, applies: (removedIn: number, classicOnly?: boolean) => boolean, levels: Levels): void {
     // TRX 1.1: monks were Lara's allies and the bandits their enemies, as
     // tomb2.exe had them.
     if (applies(1)) {
-        s.gameStart.push(
-            'for _, key in ipairs({ "monk_1", "monk_2", "monk_3" }) do',
-            '  if id(key) ~= nil then trx.creatures.add_ally(id(key)) end',
-            'end',
-            'for _, key in ipairs({ "bandit_1", "bandit_2" }) do',
-            '  if id(key) ~= nil then trx.creatures.add_ally_target(id(key)) end',
-            'end',
-        );
+        const monks = ['monk_1', 'monk_2', 'monk_3'];
+        const bandits = ['bandit_1', 'bandit_2'];
+        for (const key of levelsWith(levels, 2, [...monks, ...bandits])) side(s, key, monks, bandits);
     }
     if (!applies(0, true)) return;
     s.gameStart.push(
@@ -369,30 +403,37 @@ export function applyLevelRules(
     const applies = (removedIn: number, classicOnly = false) =>
         classic || (!classicOnly && release !== null && release < removedIn);
 
-    // Each level's number in the script it was made for.
-    const levels = new Map<string, number>();
+    // Each level's number in the script it was made for, and every level it names.
+    const numbers = new Map<string, number>();
+    const names = new Set<string>();
     if (tombpc && gameVersion >= 2) {
         const script = parseTR2Script(tombpc.data, gameVersion);
         script?.filenames.forEach((name, i) => {
             const key = levelKey(name.replace(/\\/g, '/'));
-            if (!levels.has(key)) levels.set(key, i);
+            if (!numbers.has(key)) numbers.set(key, i);
         });
     } else {
         const gameflow = files.find((f) => f.path === prefix + 'gameflow.json5');
         const doc = gameflow ? parseJSON5(decoder.decode(gameflow.data)) as AnyObj : null;
         (Array.isArray(doc?.levels) ? doc!.levels : []).forEach((level: AnyObj, i: number) => {
-            if (typeof level.path === 'string') levels.set(levelKey(level.path), i);
+            if (typeof level.path === 'string') numbers.set(levelKey(level.path), i);
         });
+        for (const entry of [doc?.cutscenes, doc?.demos].flat()) {
+            if (typeof entry?.path === 'string') names.add(levelKey(entry.path));
+        }
     }
+    for (const key of numbers.keys()) names.add(key);
 
     // The level files, read once; end-level parameters are cleared as they go.
     const data = new Map<string, LevelData>();
+    const levelFiles = new Map<string, MappedFile>();
     let cleared = 0;
     for (const file of files) {
         if (!file.path.startsWith(prefix + 'levels/') || !/\.(phd|tr2)$/i.test(file.path)) continue;
         const level = readLevel(file.data);
         if (!level) continue;
         data.set(levelKey(file.path), level);
+        levelFiles.set(levelKey(file.path), file);
         // TRX 1.11: an end-level trigger's parameter names the next level.
         if (applies(11)) {
             const copy = file.data.slice();
@@ -408,10 +449,17 @@ export function applyLevelRules(
     }
 
     const s: Scripts = { gameStart: [], game: [], levelStart: new Map(), level: new Map() };
-    // Only the levels this game has.
-    for (const key of [...levels.keys()]) {
-        if (!data.has(key)) levels.delete(key);
-    }
+    const levels: Levels = {
+        // Only the levels this game has.
+        numbers: new Map([...numbers].filter(([key]) => data.has(key))),
+        names: [...names],
+        data,
+        loaded: (key) => {
+            const file = levelFiles.get(key);
+            const objects = file && readLevelObjects(file.data)?.objects;
+            return objects ? new Set(objects.map((object) => object.id)) : null;
+        },
+    };
     // TRX 1.8: vehicles could not set off heavy triggers.
     if (applies(8)) {
         s.gameStart.push(
@@ -423,8 +471,8 @@ export function applyLevelRules(
             'end',
         );
     }
-    if (gameVersion === 3) tr3Rules(s, applies, levels, data, base.lostArtifact);
-    else if (gameVersion === 2) tr2Rules(s, applies);
+    if (gameVersion === 3) tr3Rules(s, applies, levels, base.lostArtifact);
+    else if (gameVersion === 2) tr2Rules(s, applies, levels);
     else tr1Rules(s, applies);
 
     const out = files.slice();

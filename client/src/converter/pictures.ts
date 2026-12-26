@@ -100,7 +100,7 @@ export function keepMissingPictures(files: MappedFile[], modDir: string, upload:
     // The names the builder's game flow gives: one the conversion added is
     // not the builder's to have left missing.
     const named = new Set(pictureRefs(original).flatMap(({ holder, key }) => namesOf(holder[key])).map(norm));
-    const base = isObject(original.meta) && typeof original.meta.extends === 'string' ? norm(original.meta.extends) : null;
+    const base = typeof original.extends === 'string' ? norm(original.extends) : null;
     const dirs = [`${root}games/${game.dir}/images/`, ...(base !== null ? [`${root}games/${base}/images/`] : []), `${root}data/images/`, root];
     // TRX finds a file whatever its case, and under its other extensions.
     const installed = (name: string): boolean => {
