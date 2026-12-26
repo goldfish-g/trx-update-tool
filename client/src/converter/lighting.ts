@@ -1,4 +1,4 @@
-// The lighting a Tomb Raider III game was made with.
+// The lighting a Tomb Raider II or III game was made with.
 //
 // TRX 1.11 brought TR3 a choice of lighting models (rendering.lighting_curve)
 // and starts with "saturate", the PlayStation's, which lights rooms twice as
@@ -8,6 +8,11 @@
 // A game made for the original program starts with flat, as its builder saw it.
 // It is a setting the game comes with, which its players may change. In a game
 // made with TRX the builder saw TRX's lighting, and it depends on the release.
+//
+// In Tomb Raider II it is the contrast (rendering.lighting_contrast). The
+// original program lights nothing brighter than its texture is. TRX does up to
+// one and a half times, which bleaches bright walls and turns Lara's skin pale
+// yellow. With "low" it stops where the original does.
 //
 // Many a builder had found flat dark in TRX and raised the game's brightness to
 // make up for it, and now the two add up: a snow level set to 200% comes out all
@@ -36,6 +41,12 @@ const LIGHTING_MODELS_SINCE = 11;
 
 /** The shaders every TRX has carried in shaders/ or cfg/shaders/. */
 const TRX_SHADER = /(?:^|\/)shaders\/(?:common|meshes)\.glsl$/i;
+
+/** The setting that lights a game like its original program, and what to say about it. */
+const PC_LIGHT: Record<number, { key: string; value: string; note: string }> = {
+    2: { key: 'lighting_contrast', value: 'low', note: 'Starts with the lighting contrast of the original program (low), which its players may change. TRX lights up to one and a half times as bright.' },
+    3: { key: 'lighting_curve', value: 'flat', note: 'Starts with the lighting of the original PC program (flat), which its players may change. TRX starts with the PlayStation\'s, twice as bright.' },
+};
 
 /** What TRX starts with (config/map.def). */
 const DEFAULTS = { game_brightness: 1.0, gamma: 2.5 };
@@ -69,14 +80,14 @@ function changesBrightness(settings: AnyObj): boolean {
 }
 
 /**
- * Gives a TR3 game the lighting model it was made with: one made for the
- * original program to start with, and one made with TRX before there were
- * others for the brightness it enforces, or came with in its settings.
- * Returns the note about it.
+ * Gives a game the lighting it was made with: a TR2 or TR3 game for the
+ * original program to start with, and a TR3 game made with TRX before there
+ * were other models for the brightness it enforces, or came with in its
+ * settings. Returns the note about it.
  */
 export function keepLighting(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[], release: number | null): string[] {
-    const original = madeForOriginal(upload);
-    if (gameVersion !== 3 || !(original || predatesLightingModels(upload, release))) return [];
+    const light = madeForOriginal(upload) ? PC_LIGHT[gameVersion] : undefined;
+    if (!light && !(gameVersion === 3 && predatesLightingModels(upload, release))) return [];
     const read = (name: string): [MappedFile, AnyObj] | null => {
         const file = files.find((f) => f.path === `games/${modDir}/${name}`);
         if (!file) return null;
@@ -93,15 +104,15 @@ export function keepLighting(files: MappedFile[], modDir: string, gameVersion: n
     };
 
     const starting = read(STARTING_SETTINGS);
-    if (original) {
+    if (light) {
         if (starting === null) {
-            files.push({ path: `games/${modDir}/${STARTING_SETTINGS}`, data: encode({ lighting_curve: 'flat' }, 2) });
-        } else if (setting(starting[1], 'rendering', 'lighting_curve') === undefined) {
-            write(starting[0], { ...starting[1], lighting_curve: 'flat' }, 2);
+            files.push({ path: `games/${modDir}/${STARTING_SETTINGS}`, data: encode({ [light.key]: light.value }, 2) });
+        } else if (setting(starting[1], 'rendering', light.key) === undefined) {
+            write(starting[0], { ...starting[1], [light.key]: light.value }, 2);
         } else {
             return [];
         }
-        return ['Starts with the lighting of the original PC program (flat), which its players may change. TRX starts with the PlayStation\'s, twice as bright.'];
+        return [light.note];
     }
 
     const flow = read('gameflow.json5');

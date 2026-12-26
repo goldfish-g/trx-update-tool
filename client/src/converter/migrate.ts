@@ -30,6 +30,7 @@ import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
 import { keepOwnPresets, keepStartingSettings } from './settings.ts';
+import { settleSingleLevels } from './singlelevels.ts';
 import { carryEngineStrings, settleTranslations } from './strings.ts';
 import type { MappedFile } from './types.ts';
 import { gameConditions, keepWeather } from './weather.ts';
@@ -101,6 +102,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     const pictures = await keepOwnPictures(data.files, options.modDir);
     data.files = pictures.files;
     notes.push(...pictures.notes);
+    notes.push(...await settleSingleLevels(data.files, options.modDir, options.upload));
     if (options.gameVersion === 2) {
         const tombpc = data.files.some((f) => f.path === `games/${options.modDir}/tombpc.dat`);
         const soundtrack = splitCdAudio(data.files, options.modDir, tombpc);
