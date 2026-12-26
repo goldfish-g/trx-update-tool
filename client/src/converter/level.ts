@@ -1522,3 +1522,115 @@ export function shortenSoundTable(data: Uint8Array): Uint8Array | null {
     out.copyWithin(table + SOUNDS * 2, table + sounds * 2);
     return out.slice(0, out.length - (sounds - SOUNDS) * 2);
 }
+
+/** A lamp of a Tomb Raider III room, or its sun, whose light has no place. */
+export type RoomLight = { sun: boolean; x: number; y: number; z: number; color: [number, number, number]; intensity: number; falloff: number };
+
+/** A sector's floor and ceiling, and the rooms behind its wall, below and above, or null for none. */
+export type Sector = { floor: number; ceiling: number; behind: number | null; below: number | null; above: number | null; split: boolean };
+
+export type LitRoom = { x: number; z: number; sizeX: number; sizeZ: number; ambient: number; lights: RoomLight[]; water: boolean; sector: (x: number, z: number) => Sector };
+
+export type Point = { x: number; y: number; z: number };
+
+/** An object placed in the level, where its record starts, and the middle of the box around it as its animation starts. */
+export type PlacedObject = Point & { at: number; id: number; room: number; shade: number; middle: Point };
+
+/** What lights the objects of a Tomb Raider III level, and where they stand, or null for any other file. */
+export function readLitRooms(data: Uint8Array): { rooms: LitRoom[]; objects: PlacedObject[] } | null {
+    const level = readLevelObjects(data);
+    if (level === null || level.gameVersion !== 3) return null;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    let floorData = 0;
+    const sectorAt = (at: number): Sector => {
+        const none = (room: number): number | null => (room === 0xff ? null : room);
+        const sector: Sector = {
+            floor: view.getInt8(at + 5) * 256, ceiling: view.getInt8(at + 7) * 256,
+            behind: null, below: none(data[at + 4]), above: none(data[at + 6]), split: false,
+        };
+        let entry = view.getUint16(at, true);
+        for (let more = entry !== 0; more;) {
+            const word = view.getUint16(floorData + entry++ * 2, true);
+            const kind = word & 0x1f;
+            if (kind === 1) sector.behind = view.getUint16(floorData + entry * 2, true) & 0xff;
+            if (kind >= 7 && kind <= 18) sector.split = true;
+            if (kind >= 1 && kind <= 3 || sector.split && kind >= 7 && kind <= 18) entry++;
+            // A trigger is as long as what it sets off, and stands last.
+            more = kind !== 4 && (word & 0x8000) === 0;
+        }
+        return sector;
+    };
+    try {
+        const r = new Reader(data);
+        r.skip(4 + 1792);
+        r.arr32(TEXTURE_PAGE * 3);
+        r.skip(4);
+        const rooms: LitRoom[] = [];
+        for (let n = r.u16(); n > 0; n--) {
+            const x = r.s32();
+            const z = r.s32();
+            r.skip(8);
+            r.arr32(2);
+            r.arr16(32);
+            const sizeZ = r.s16();
+            const sizeX = r.s16();
+            const sectors = r.at;
+            r.skip(sizeZ * sizeX * 8);
+            const ambient = r.s16();
+            r.skip(2);
+            const lights: RoomLight[] = [];
+            for (let k = r.u16(); k > 0; k--) {
+                const at = r.at;
+                r.skip(24);
+                lights.push({
+                    x: view.getInt32(at, true), y: view.getInt32(at + 4, true), z: view.getInt32(at + 8, true),
+                    color: [data[at + 12], data[at + 13], data[at + 14]], sun: data[at + 15] !== 0,
+                    intensity: view.getInt32(at + 16, true), falloff: view.getInt32(at + 20, true),
+                });
+            }
+            r.arr16(20);
+            const water = (view.getUint16(r.at + 2, true) & 1) !== 0;
+            r.skip(7);
+            rooms.push({ x, z, sizeX, sizeZ, ambient, lights, water, sector: (sx, sz) => sectorAt(sectors + (sx * sizeZ + sz) * 8) });
+        }
+        floorData = r.at + 4;
+        r.arr32(2);
+        r.arr32(2); // object meshes
+        r.arr32(4); // mesh pointers
+        const animations = records(r, 32);
+        r.arr32(6); // state changes
+        r.arr32(8); // their ranges
+        r.arr32(2); // animation commands
+        r.arr32(4); // bones
+        const frames = records(r, 2);
+        const models = records(r, 18);
+        // The middle of the box of the first frame, seen from the object's own point.
+        const middles = new Map<number, Point>();
+        for (let i = 0; i < models.count; i++) {
+            const model = models.at + i * 18;
+            const animation = view.getInt16(model + 16, true);
+            if (animation < 0) continue;
+            const box = frames.at + view.getUint32(animations.at + animation * 32, true);
+            const between = (side: number): number => (view.getInt16(box + side * 4, true) + view.getInt16(box + side * 4 + 2, true)) / 2;
+            middles.set(view.getInt32(model, true), { x: between(0), y: between(1), z: between(2) });
+        }
+        r.arr32(32); // static objects
+        skipToTextures(r);
+        r.arr32(20); // textures
+        const items = records(r, 24);
+        const objects = Array.from({ length: items.count }, (_, i): PlacedObject => {
+            const at = items.at + i * 24;
+            const id = view.getInt16(at, true);
+            const [x, y, z] = [4, 8, 12].map((offset) => view.getInt32(at + offset, true));
+            const turn = (view.getInt16(at + 16, true) / 0x8000) * Math.PI;
+            const to = middles.get(id) ?? { x: 0, y: 0, z: 0 };
+            return {
+                at, id, room: view.getInt16(at + 2, true), x, y, z, shade: view.getInt16(at + 18, true),
+                middle: { x: x + to.x * Math.cos(turn) + to.z * Math.sin(turn), y: y + to.y, z: z - to.x * Math.sin(turn) + to.z * Math.cos(turn) },
+            };
+        });
+        return { rooms, objects };
+    } catch {
+        return null;
+    }
+}
