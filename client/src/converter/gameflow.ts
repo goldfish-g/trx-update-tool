@@ -4,7 +4,10 @@ import { parseTR2Script, tr2RealTrack } from './tombpc.ts';
 import { readLevel, remapMusicTriggers } from './level.ts';
 import { getTemplate, getTemplateFiles, getCfgFile } from '../templates/index.ts';
 import { cfgGameflow, dressClassicGame, translateLegacy } from './legacy.ts';
-import { currentInjectionName } from './stock.ts';
+import { currentInjectionName, originalCutscene } from './stock.ts';
+import { BASE_INJECTIONS } from '../templates/base/index.ts';
+import sceneDivingSuit from './lua/scenes/diving_suit.lua?raw';
+import sceneDrinkCan from './lua/scenes/drink_can.lua?raw';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
@@ -22,6 +25,31 @@ const HOME_LEVELS: Record<string, boolean> = {
     'assault.tr2': true,
     'house.tr2': true,
 };
+
+// What the cutscenes of TRX's own games load. Lara acts in them by the
+// animations of the scene's own file, which lara_animations.bin, one of the
+// injections every level inherits, would put her usual ones in place of.
+const CUTSCENE_INJECTIONS: Record<number, string[]> = {
+    2: ['font.bin', 'photo.bin', 'misc_sprites.bin', 'lara_outfits.bin'],
+    3: ['misc_sprites.bin', 'font.bin', 'lara_outfits.bin', 'sparks_gfx.bin', 'inv_background.bin'],
+};
+
+// Scenes of the original games that exchange a part of Lara as they play. She
+// wears an outfit in TRX, which the exchange does not reach, so a script does
+// it. TRX has scripts of its own for them, but the one for cut3 adds muzzle
+// flashes the original does not have, and the one for cut8 fits only the
+// outfits of TRX.
+const SCENE_SCRIPTS: Record<string, string> = {
+    'tr2/cut3': sceneDivingSuit,
+    'tr3/cut8': sceneDrinkCan,
+};
+
+/** The injections of a cutscene. One of the original game's own, unchanged, gets what TRX plays its actors by as well. */
+function cutsceneInjections(scene: string | null, gameVersion: number): string[] {
+    const setup = `${scene}_setup.bin`;
+    const ships = scene !== null && (BASE_INJECTIONS[`tr${gameVersion}`] ?? []).includes(setup);
+    return [...(ships ? [setup] : []), ...(CUTSCENE_INJECTIONS[gameVersion] ?? [])];
+}
 
 // The levels tombati.exe and Unfinished Business play, in the order the
 // programs have built in. Their games have no script that says it.
@@ -316,11 +344,20 @@ async function buildGameflow(
                     const base = baseName(scriptInfo.cutsceneFiles[i]);
                     if (!uploaded[base]) continue;
                     cutsceneIds[i] = gameflow.cutscenes.length;
+                    const file = result.find((f) => f.path.startsWith(modPrefix) && baseName(f.path) === base);
+                    const scene = file ? await originalCutscene(file, gameVersion) : null;
+                    const script = SCENE_SCRIPTS[`tr${gameVersion}/${scene}`];
+                    if (script) {
+                        const path = `${modPrefix}scripts/${base.replace(/\.[^.]+$/, '')}.lua`;
+                        if (!result.some((f) => f.path === path)) result.push({ path, data: new TextEncoder().encode(script) });
+                    }
                     gameflow.cutscenes.push({
                         path: base,
                         music_track: scriptTrack(scriptInfo.cutsceneTracks[i]),
                         lara_outfit: defaultOutfit,
                         sequence: [{ type: 'loop_game' }],
+                        inherit_injections: false,
+                        injections: cutsceneInjections(scene, gameVersion),
                     });
                 }
                 function renumber(sequence: AnyObj[]): AnyObj[] {
