@@ -66,6 +66,16 @@ export async function isOriginalLevel(file: MappedFile, gameVersion: number): Pr
     return known !== undefined && known === await blobId(file.data);
 }
 
+/**
+ * The cutscene of the original game a file is, unchanged and under any name, without its extension; null for one a
+ * builder made or changed.
+ */
+export async function originalCutscene(file: MappedFile, gameVersion: number): Promise<string | null> {
+    const id = await blobId(file.data);
+    const known = Object.entries(ORIGINAL_LEVELS[gameVersion] ?? {}).find(([name, blob]) => /^cut\d+\./.test(name) && blob === id);
+    return known ? known[0].replace(/\.[^.]+$/, '') : null;
+}
+
 let injectionsByBlob: Map<string, string[]> | null = null;
 
 /** Every name TRX shipped an injection under, by the blob id of each of its versions. */
