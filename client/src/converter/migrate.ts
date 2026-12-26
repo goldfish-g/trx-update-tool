@@ -6,7 +6,7 @@
 // (datafiles.ts), and TRX's font is rebuilt with the lettering its levels
 // bring (font.ts), and its injections leave a level's meshes alone where they
 // do not fit them (meshedits.ts). A face without a texture goes (faces.ts),
-// and a solid one with empty spots is painted whole (solidfaces.ts).
+// and a solid one with empty spots is painted whole (paintfaces.ts).
 
 import { migrateDataFiles } from './datafiles.ts';
 import { foldFaces } from './faces.ts';
@@ -20,10 +20,10 @@ import { migrateOutfits } from './outfits.ts';
 import { LEGACY_MARKER } from './legacy.ts';
 import { splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
+import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
 import { keepOwnPresets, keepStartingSettings } from './settings.ts';
-import { paintSolidFaces } from './solidfaces.ts';
 import { carryEngineStrings } from './strings.ts';
 import type { MappedFile } from './types.ts';
 
