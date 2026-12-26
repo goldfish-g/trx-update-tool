@@ -14,8 +14,9 @@
 // - No program for the PC had splashes where rain lands.
 // - The original draws a snowflake up to 8 pixels wide however far it is. TRX's
 //   is at most 16 units, and its picture leaves more than half of that empty.
-//   With a picture that fills it and twice the flakes there are as many large
-//   ones, and as much white, as in the original. Snow is cheap to draw.
+//   With a picture that nearly fills it and twice the flakes there is between two
+//   thirds and a little more of the white the original has in the air, instead of
+//   a third. Snow is cheap to draw.
 //
 // The kind of rain is up to settings, which the players may change. The flake is
 // an injection of the levels it snows in. How heavy it falls is up to the levels'
@@ -33,16 +34,18 @@ const FLAKE_FILE = 'original_snow.bin';
 /** The object TRX draws the snow with (catalog_objects.csv of TR3). */
 const SNOWFLAKE = 377;
 
-/** The flake's width in its picture. */
+/** The width of the flake's picture, how much of it the flake takes, and how much of the flake is its soft edge. */
 const SIZE = 32;
+const FILLED = 15 / 16;
+const SOFT = 0.3;
 
-/** An injection with a snowflake that reaches the edges of its picture. */
+/** An injection with a snowflake that nearly fills its picture. */
 function flakeInjection(): Uint8Array {
     const pages = new Uint8Array(PAGE * 5); // 32 bits for each pixel, then its place in the palette
     for (let y = 0; y < SIZE; y++) {
         for (let x = 0; x < SIZE; x++) {
-            const distance = Math.hypot(x + 0.5 - SIZE / 2, y + 0.5 - SIZE / 2) / (SIZE / 2);
-            const light = Math.round(255 * Math.min(1, Math.max(0, (1 - distance) / 0.2)));
+            const distance = Math.hypot(x + 0.5 - SIZE / 2, y + 0.5 - SIZE / 2) / (SIZE / 2 * FILLED);
+            const light = Math.round(255 * Math.min(1, Math.max(0, (1 - distance) / SOFT)));
             if (light > 0) pages.set([light, light, light, 255], (y * 256 + x) * 4);
         }
     }
