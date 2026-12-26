@@ -242,6 +242,22 @@ function levelObjects(level: AnyObj): AnyObj {
 
 /** Settings that became the player's, which a game may still enforce (TR1X 4.15 and TR2X 1.5 to TRX 1.0). */
 const TO_ENFORCED = ['demo_delay', 'enable_killer_pushblocks', 'lockout_option_ring', 'load_save_disabled', 'play_any_level', 'cheat_keys'];
+/**
+ * The settings Tomb1Main and TR1X up to 4.5 forced by keys of their own, by
+ * the names enforced_config has for them. TR1X 4.6 dropped the keys, so a
+ * game made for it that still carries them never had them forced.
+ */
+function forcedSettings(old: AnyObj, version: string | null): AnyObj {
+    const tr1x = /^TR1X\s+v?(\d+)\.(\d+)/i.exec(version ?? '');
+    if (tr1x && (+tr1x[1] > 4 || (+tr1x[1] === 4 && +tr1x[2] >= 6))) return {};
+    const modes = old.force_disable_game_modes === true ? false : old.force_game_modes;
+    const crystals = old.force_enable_save_crystals === true ? true : old.force_save_crystals;
+    return {
+        ...(typeof modes === 'boolean' && { enable_game_modes: modes }),
+        ...(typeof crystals === 'boolean' && { enable_save_crystals: crystals }),
+    };
+}
+
 /** Settings TRX 1.0 dropped. */
 const DROPPED = ['savegame_fmt_legacy', 'single_level', 'is_demo_version', 'demo_version', 'secret_track', 'gym_enabled',
     'cmd_init', 'cmd_title', 'cmd_death_in_demo', 'cmd_death_in_game', 'cmd_demo_end', 'cmd_demo_interrupt'];
@@ -531,7 +547,7 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
         out.fog_end ??= out.draw_distance_max;
         delete out.draw_distance_max;
     }
-    const enforced: AnyObj = isObject(old.enforced_config) ? { ...old.enforced_config } : {};
+    const enforced: AnyObj = { ...forcedSettings(old, engine.version), ...(isObject(old.enforced_config) && old.enforced_config) };
     for (const key of TO_ENFORCED) {
         if (old[key] !== undefined) enforced[key] ??= old[key];
     }
