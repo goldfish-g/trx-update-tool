@@ -5,7 +5,8 @@
 // (outfits.ts), its other data files take the current names and layout
 // (datafiles.ts), and TRX's font is rebuilt with the lettering its levels
 // bring (font.ts), and its injections leave a level's meshes alone where they
-// do not fit them (meshedits.ts). A face without a texture goes (faces.ts).
+// do not fit them (meshedits.ts). A face without a texture goes (faces.ts),
+// and a solid one with empty spots is painted whole (paintfaces.ts).
 
 import { migrateDataFiles } from './datafiles.ts';
 import { foldFaces } from './faces.ts';
@@ -19,6 +20,7 @@ import { migrateOutfits } from './outfits.ts';
 import { LEGACY_MARKER } from './legacy.ts';
 import { splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
+import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
 import { keepOwnPresets, keepStartingSettings } from './settings.ts';
@@ -100,6 +102,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...fitMeshEdits(data.files, options.modDir));
     notes.push(...foldFaces(data.files, options.modDir));
+    notes.push(...paintSolidFaces(data.files, options.modDir, options.upload));
     notes.push(...keepMissingPictures(data.files, options.modDir, options.upload));
     notes.push(...settleTranslations(data.files, options.modDir));
     checkPlayable(data.files, options.modDir, options.gameVersion);
