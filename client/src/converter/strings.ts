@@ -145,3 +145,45 @@ export async function carryEngineStrings(
     if (carried === 0) return [];
     return [`Kept ${carried} of the engine's own texts the builder changed (such as ${examples.join(', ')}) in the game's strings.`];
 }
+
+/**
+ * Leaves the names of another game's levels out of a game's translations.
+ * An archive laid out as a whole TRX often keeps strings-it.json5 and the
+ * others of the game its builder started from, with that game's level names,
+ * beside a strings.json5 of its own. TRX refuses a file that names another
+ * number of levels than the game flow has, and starts in the language of the
+ * player's system, so there the game would stop at its first screen. Without
+ * the list TRX takes the names from strings.json5, the file every translation
+ * falls back to; the rest of the translation stays.
+ */
+export function settleTranslations(files: MappedFile[], modDir: string): string[] {
+    const prefix = `games/${modDir}/`;
+    const decoder = new TextDecoder();
+    const read = (file: MappedFile | undefined): AnyObj | null => {
+        try {
+            const doc = file && parseJSON5(decoder.decode(file.data));
+            return isObject(doc) ? doc : null;
+        } catch {
+            return null;
+        }
+    };
+    const gameflow = read(files.find((f) => f.path === prefix + 'gameflow.json5'));
+    if (gameflow === null) return [];
+    const settled: string[] = [];
+    for (const file of files) {
+        const lang = file.path.startsWith(prefix) ? /^strings-([\w-]+)\.json5$/.exec(file.path.slice(prefix.length))?.[1] : undefined;
+        const doc = lang === undefined ? null : read(file);
+        if (doc === null) continue;
+        const foreign = ['levels', 'cutscenes', 'demos'].filter((list) => {
+            // TRX does not look at the names where the game has no such level.
+            const count = Array.isArray(gameflow[list]) ? gameflow[list].length : 0;
+            return count > 0 && Array.isArray(doc[list]) && doc[list].length !== count;
+        });
+        if (foreign.length === 0) continue;
+        for (const list of foreign) delete doc[list];
+        file.data = new TextEncoder().encode(JSON.stringify(doc, null, 4));
+        settled.push(lang!);
+    }
+    if (settled.length === 0) return [];
+    return [`Left the level names out of the game's ${settled.length} translation${settled.length === 1 ? '' : 's'} (${settled.sort().join(', ')}) that name the levels of another game, which TRX does not start with; the levels keep the names the game gives them.`];
+}

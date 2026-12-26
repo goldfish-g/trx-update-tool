@@ -15,8 +15,7 @@ import { isOriginalLevel, isStock } from './stock.ts';
 import type { MappedFile } from './types.ts';
 
 /** The TRX 1.x release the converter writes for. */
-export const CURRENT_RELEASE = 12;
-
+export const CURRENT_RELEASE = 13;
 
 // ---------------------------------------------------------------------------
 // Reading Lua
@@ -128,6 +127,60 @@ function stringContents(src: string, tokens: Token[]): string[] {
 /** Whether the script reaches a global of this name, as `name.` or `name(`. */
 function usesGlobal(code: string, name: string): boolean {
     return new RegExp('(?<![\\w.:])' + name + '\\s*[.(]').test(code);
+}
+
+// ---------------------------------------------------------------------------
+// Lara's allies
+// ---------------------------------------------------------------------------
+
+// The events that start a level, by every name TRX has given them.
+const START_EVENTS = new Set([
+    'on_game_start', 'on_level_init', 'on_level_start', 'on_level_load',
+    'before_level_file', 'after_level_file', 'before_item_setup', 'after_item_setup', 'after_level_state',
+]);
+
+/**
+ * The calls with which a level script makes a creature Lara's ally, or the
+ * enemy of her allies, each time its level starts. TRX counts the kills a
+ * level holds by running its script and no event, so allies registered in one
+ * count as enemies (docs/trx/MIGRATING.md, version 1.12 to 1.13); up to TRX
+ * 1.9 it raised before_level_file and before_item_setup for the count too.
+ * Only calls the handler always reaches are given, and only those that name
+ * the creature outright: what else decides them may not be known before the
+ * level starts.
+ */
+export function startAllies(src: string): string[] {
+    const tokens = tokenize(src).filter((t) => t.kind !== 'space' && t.kind !== 'comment');
+    const text = (i: number) => (i >= 0 && i < tokens.length ? src.slice(tokens[i].start, tokens[i].end) : '');
+    const calls: string[] = [];
+    // The blocks open here, and of each function whether a start event runs it as far as here.
+    const blocks: { isFunction: boolean; runs: boolean }[] = [];
+    // Loops whose `do` is still to come, which opens no block of its own.
+    let loops = 0;
+    tokens.forEach((token, i) => {
+        if (token.kind !== 'name') return;
+        const word = text(i);
+        if (word === 'function') {
+            blocks.push({ isFunction: true, runs: text(i - 1) === '(' && START_EVENTS.has(text(i - 2)) });
+        } else if (word === 'for' || word === 'while') {
+            blocks.push({ isFunction: false, runs: false });
+            loops++;
+        } else if (word === 'do' && loops > 0) {
+            loops--;
+        } else if (word === 'if' || word === 'repeat' || word === 'do') {
+            blocks.push({ isFunction: false, runs: false });
+        } else if (word === 'end' || word === 'until') {
+            blocks.pop();
+        } else if (word === 'return') {
+            const handler = blocks.findLast((block) => block.isFunction);
+            if (handler) handler.runs = false;
+        } else if ((word === 'add_ally' || word === 'add_ally_target') && blocks.at(-1)?.runs) {
+            const call = /^trx\s*\.\s*creatures\s*\.\s*\w+\s*\(\s*trx\s*\.\s*catalog\s*\.\s*objects\s*\.\s*\w+\s*\)/
+                .exec(src.slice(tokens[Math.max(0, i - 4)].start));
+            if (call && !calls.includes(call[0])) calls.push(call[0]);
+        }
+    });
+    return calls;
 }
 
 // ---------------------------------------------------------------------------
@@ -330,23 +383,13 @@ function header(release: number, code: string): string {
 }
 
 /** A game script run beside the one of the game it extends. */
-function composeGameScript(release: number, own: string | null, base: string): string {
-    const parts: string[] = [];
-    if (own !== null) {
-        // The game's own script keeps its line numbers, and an error in it
-        // leaves the shipped set-up below to run.
-        parts.push(
-            'local ok, err = pcall(function() ' + header(release, codeOnly(own)) + own + '\nend)\n'
-            + 'if not ok then trx.log.error(tostring(err)) end\n',
-        );
-    } else {
-        parts.push(`${COMPAT}(${release})\n`);
-    }
-    parts.push(
-        `-- What the game this one extends sets up, as TRX ${'1.' + CURRENT_RELEASE} ships it.\n`
-        + `do\nlocal trx, require = ${COMPAT}()\n${base}\nend\n`,
-    );
-    return parts.join('');
+function composeGameScript(release: number, own: string, base: string): string {
+    // The game's own script keeps its line numbers, and an error in it
+    // leaves the shipped set-up below to run.
+    return 'local ok, err = pcall(function() ' + header(release, codeOnly(own)) + own + '\nend)\n'
+        + 'if not ok then trx.log.error(tostring(err)) end\n'
+        + `-- What the game this one extends sets up, as TRX ${'1.' + CURRENT_RELEASE} ships it.\n`
+        + `do\nlocal trx, require = ${COMPAT}()\n${base}\nend\n`;
 }
 
 // A script name as require reads one: dot-separated segments of letters,
@@ -467,29 +510,38 @@ export function migrateScripts(
         return { files: [...byPath.values()], notes };
     }
 
-    // Every script the game brought reaches the API of its own release.
+    // Every script the game brought reaches the API of its own release. What
+    // TRX 1.13 changed for the scripts of TR1-3 is trx.weapons.all alone, so
+    // one made for TRX 1.12 stays as it is unless it reads that.
+    const needsCompat = (code: string) => effective < 12 || /\bweapons\s*\.\s*all\b/.test(code);
     let opened = 0;
     for (const file of [...byPath.values()]) {
         const lower = file.path.toLowerCase();
         if (!lower.startsWith(prefix) || !lower.endsWith('.lua') || file.path === gameScriptPath || current.has(file.path)) continue;
         let src = decoder.decode(file.data);
         if (effective < 12) src = currentMarkupInLua(src, gameVersion);
-        src = header(effective, codeOnly(src)) + src;
-        byPath.set(file.path, { path: file.path, data: encoder.encode(src) });
-        opened++;
+        const code = codeOnly(src);
+        let head = '';
+        if (needsCompat(code)) {
+            head = header(effective, code);
+            opened++;
+        }
+        const allies = lower.startsWith(prefix + 'scripts/') ? startAllies(src) : [];
+        // A call that raises here raises where the script has it too.
+        if (allies.length > 0) head += `pcall(function() ${allies.join('; ')} end); `;
+        if (head !== '') byPath.set(file.path, { path: file.path, data: encoder.encode(head + src) });
     }
 
     // A game script of the game's own replaces the shipped one, which since
     // TRX 1.10 sets up what the engine used to. Running both keeps each.
-    const allies = effective < 1 && gameVersion === 2;
-    if (ownGameScript !== null || allies) {
-        let own = ownGameScript;
-        if (own !== null && effective < 12) own = currentMarkupInLua(own, gameVersion);
-        byPath.set(gameScriptPath, {
-            path: gameScriptPath,
-            data: encoder.encode(composeGameScript(effective, own, baseGameScript)),
-        });
-        opened++;
+    if (ownGameScript !== null) {
+        const composed = effective < 12
+            ? composeGameScript(effective, currentMarkupInLua(ownGameScript, gameVersion), baseGameScript)
+            : needsCompat(codeOnly(ownGameScript)) ? header(effective, codeOnly(ownGameScript)) + ownGameScript : null;
+        if (composed !== null) {
+            byPath.set(gameScriptPath, { path: gameScriptPath, data: encoder.encode(composed) });
+            opened++;
+        }
     }
 
     if (opened > 0) {

@@ -15,7 +15,7 @@ import { recordedEngine, trxRelease } from './engine.ts';
 import { injectLevelDefaultOutfit, addOutfitLabel } from './gameflow.ts';
 import { parseJSON5 } from './json5.ts';
 import { LEGACY_STRING_IDS } from './legacy.generated.ts';
-import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, type LevelObject, type LevelObjects } from './level.ts';
+import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, shareMeshes, type LevelObject, type LevelObjects } from './level.ts';
 import { CURRENT_RELEASE } from './lua.ts';
 import { currentInjectionName, stockInjections } from './stock.ts';
 import { tr2RealTrack } from './tombpc.ts';
@@ -237,8 +237,9 @@ const TO_ENFORCED = ['demo_delay', 'enable_killer_pushblocks', 'lockout_option_r
 /** Settings TRX 1.0 dropped. */
 const DROPPED = ['savegame_fmt_legacy', 'single_level', 'is_demo_version', 'demo_version', 'secret_track', 'gym_enabled',
     'cmd_init', 'cmd_title', 'cmd_death_in_demo', 'cmd_death_in_game', 'cmd_demo_end', 'cmd_demo_interrupt'];
-/** Sequence events that TRX 1.0 no longer has or needs. */
-const DROPPED_EVENTS = new Set(['start_game', 'stop_game', 'start_cine', 'set_cam_x', 'set_cam_y', 'set_cam_z', 'set_cam_angle']);
+/** Sequence events that TRX 1.0 no longer has or needs. It refuses a game flow with one it does not know. */
+const DROPPED_EVENTS = new Set(['start_game', 'stop_game', 'start_cine', 'stop_cine', 'set_cam_x', 'set_cam_y', 'set_cam_z', 'set_cam_angle',
+    'set_cutscene_pos', 'set_cutscene_angle', 'set_secret_count', 'fix_pyramid_secret']);
 /** Events TRX 1.0 has no counterpart for, which a level then plays without. */
 const LOST_EVENTS = new Set(['flip_map', 'mesh_swap']);
 /** Injections Lara needs since TRX 1.0, where her levels do not bring her shotgun and extra animations. */
@@ -817,11 +818,18 @@ function dressAsLevels(files: MappedFile[], byPath: Map<string, MappedFile>, wri
     for (const level of [...levels, ...cutscenes]) {
         if (level.type === 'dummy' || level.type === 'current' || typeof level.path !== 'string') continue;
         const file = byPath.get(prefix + 'levels/' + level.path) ?? byPath.get(prefix + 'cuts/' + level.path);
-        const changed = file ? withGunsObject(file.data, gameVersion) : null;
-        if (file && changed) {
+        if (!file) continue;
+        const changed = withGunsObject(file.data, gameVersion);
+        if (changed) {
             file.data = changed;
             armed++;
         }
+        // tomb3.exe drew her from lara_skin where a level has it, as every
+        // level of its own does; the lara object holds one stand-in mesh in
+        // all its places there. TRX turns to the skin as well, but only once
+        // it has dressed her, so the outfit would show the stand-ins.
+        const skinned = gameVersion === 3 ? shareMeshes(file.data, LARA_SKIN_SLOT, 0) : null;
+        if (skinned) file.data = skinned;
     }
 
     // TRX dresses her only where its outfit objects are, lara_outfits.bin.
