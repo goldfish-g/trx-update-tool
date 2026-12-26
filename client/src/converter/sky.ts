@@ -11,18 +11,16 @@
 // Only games made for the original program get the black. In a game made with
 // TRX the builder saw the sky as it is.
 
+import { madeForOriginal } from './engine.ts';
 import { blackenSkyFloor } from './level.ts';
 import { parseTR2Script } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
-
-/** A TRX game flow, or one of the engines before it. */
-const TRX_GAME_FLOW = /gameflow[^/]*\.json5?$/i;
 
 /** The Meteorite Cavern, whose sky has its lower faces first. The original program knows it by its place among the levels. */
 const CAVERN = { place: 19, file: 'chamber.tr2' };
 
 export function blackenSkies(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): string[] {
-    if (gameVersion !== 3 || upload.some((file) => TRX_GAME_FLOW.test(file.path))) return [];
+    if (gameVersion !== 3 || !madeForOriginal(upload)) return [];
     const prefix = `games/${modDir}/`;
     const script = files.find((file) => file.path === `${prefix}tombpc.dat`);
     const names = script ? parseTR2Script(script.data, 3)?.filenames : undefined;
