@@ -11,12 +11,14 @@
 // the levels' author made them. So she keeps wearing them, as the
 // converter's level_default outfit.
 
+import { BASE_INJECTIONS } from '../templates/base/index.ts';
 import { recordedEngine, trxRelease } from './engine.ts';
 import { injectLevelDefaultOutfit, addOutfitLabel } from './gameflow.ts';
 import { parseJSON5 } from './json5.ts';
 import { LEGACY_STRING_IDS } from './legacy.generated.ts';
 import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, shareMeshes, type LevelObject, type LevelObjects } from './level.ts';
 import { CURRENT_RELEASE } from './lua.ts';
+import { editsMeshes } from './meshedits.ts';
 import { currentInjectionName, stockInjections } from './stock.ts';
 import { tr2RealTrack } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
@@ -557,6 +559,11 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
     const withLara = (list: string[]): string[] => [...list, ...laraInjections.filter((name) => !list.includes(name))];
     const gameInjections = injections(old.injections) ?? [];
     out.injections = withLara(gameInjections);
+    const editsOwnMeshes = (name: string): boolean => {
+        const file = byPath.get(prefix + 'injections/' + name);
+        // A copy of one TRX still ships gives way to TRX's, which fits Lara's.
+        return file !== undefined && !BASE_INJECTIONS[`tr${gameVersion}`]?.includes(stockNames.get(file) ?? '') && editsMeshes(file.data);
+    };
 
     // Old level numbers, for the events that named levels by them.
     const cutsceneIds = new Map<number, number>();
@@ -657,10 +664,7 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
             delete level.draw_distance_max;
         }
         level.sequence = sequence(original.sequence);
-        // One the game's list has too would work a second time, after Lara's
-        // injections and on their meshes, which TRX stops at where they lack
-        // the vertices it moves.
-        const own = injections(original.injections)?.filter((name) => original.inherit_injections === false || !gameInjections.includes(name));
+        const own = injections(original.injections);
         if (own !== undefined) level.injections = own;
 
         if (type === 'title') {
@@ -669,7 +673,15 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
         }
         // Lara wears what her levels carry, as she did in the engine they were made for.
         if (type !== 'dummy' && type !== 'current') level.lara_outfit ??= 'level_default';
-        if (original.inherit_injections === false && type !== 'dummy' && type !== 'current') level.injections = withLara(level.injections ?? []);
+        if (type !== 'dummy' && type !== 'current') {
+            if (original.inherit_injections === false) {
+                level.injections = withLara(level.injections ?? []);
+            } else if (own?.some(editsOwnMeshes)) {
+                // Made for the meshes in the level, so before Lara's injections, which bring others in their place.
+                level.inherit_injections = false;
+                level.injections = withLara([...new Set([...gameInjections, ...own])]);
+            }
+        }
         const name = typeof original.title === 'string' ? original.title : levelStrings[index]?.title;
         if (type === 'cutscene') {
             cutscenes.push(level);
