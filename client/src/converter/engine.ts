@@ -8,7 +8,7 @@ import type { MappedFile } from './types.ts';
 /** Where the file classifier keeps the version, inside the game's directory. */
 export const ENGINE_FILE = '_meta/engine.json';
 
-function findBytes(data: Uint8Array, needle: Uint8Array, from = 0): number {
+export function findBytes(data: Uint8Array, needle: Uint8Array, from = 0): number {
     const first = needle[0];
     outer: for (let i = data.indexOf(first, from); i >= 0 && i <= data.length - needle.length; i = data.indexOf(first, i + 1)) {
         for (let j = 1; j < needle.length; j++) {

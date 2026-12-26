@@ -24,17 +24,18 @@ const encoder = new TextEncoder();
 
 /** How far apart, in any channel, two levels' palettes leave the colours of one glyph. */
 const COLOUR_TOLERANCE = 48;
-const PAGE = 256 * 256;
+/** A texture page's pixels. */
+export const PAGE = 256 * 256;
 
 // TRX's injection format (src/trx/game/inject/enum.h).
 const MAGIC_TRXI = 0x49585254;
-const ICT_TEXTURE_DATA = 0;
-const ICT_TEXTURE_INFO = 1;
-const IDT_PALETTE = 0;
-const IDT_TEXTURE_PAGES = 1;
-const IDT_SPRITE_TEXTURES = 3;
-const IDT_SPRITE_SEQUENCES = 4;
-const OBJ_TYPE_OBJECT = 0;
+export const ICT_TEXTURE_DATA = 0;
+export const ICT_TEXTURE_INFO = 1;
+export const IDT_PALETTE = 0;
+export const IDT_TEXTURE_PAGES = 1;
+export const IDT_SPRITE_TEXTURES = 3;
+export const IDT_SPRITE_SEQUENCES = 4;
+export const OBJ_TYPE_OBJECT = 0;
 
 type Block = { type: number; count: number; data: Uint8Array };
 type Chunk = { type: number; version: number; blocks: Block[] };
@@ -83,7 +84,7 @@ function readInjection(data: Uint8Array): Injection | null {
     }
 }
 
-function writeInjection(injection: Injection): Uint8Array {
+export function writeInjection(injection: Injection): Uint8Array {
     const parts: Uint8Array[] = [injection.tests];
     const int = (value: number) => {
         const bytes = new Uint8Array(4);
