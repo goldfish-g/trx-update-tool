@@ -171,7 +171,7 @@ export function keepWeather(files: MappedFile[], modDir: string, conditions: Gam
             if (typeof entries[next]?.path !== 'string' || fileName(entries[next].path) !== name) continue;
             const entry = entries[next++] as AnyObj;
             for (const key of keys) {
-                if (own[key] === undefined || entry[key] !== undefined) continue;
+                if (own[key] === undefined) continue;
                 entry[key] = own[key];
                 const what = NAMES[key] ?? String(own[key]);
                 given.set(what, (given.get(what) ?? 0) + 1);
