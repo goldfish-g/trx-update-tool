@@ -125,9 +125,9 @@ export type GameConditions = {
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop()!.toLowerCase();
 
-/** What the levels of a Tomb Raider III game with the original program's script get from it, or null for any other game. */
+/** What the original program gave the levels of a Tomb Raider III game made for it, or null for any other game. */
 export function gameConditions(files: readonly MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): GameConditions | null {
-    if (gameVersion !== 3) return null;
+    if (gameVersion !== 3 || !madeForOriginal(upload)) return null;
     const file = files.find((f) => f.path === `games/${modDir}/tombpc.dat`);
     const script = file ? parseTR2Script(file.data, 3) : null;
     if (!script) return null;
@@ -157,8 +157,8 @@ const NAMES: Partial<Record<keyof Conditions, string>> = {
 };
 
 /** Writes what the original program gave the levels and cutscenes into the game flow. The cold is up to levelrules.ts. */
-export function keepWeather(files: MappedFile[], modDir: string, conditions: GameConditions | null, upload: readonly MappedFile[]): string[] {
-    if (!conditions || !madeForOriginal(upload)) return [];
+export function keepWeather(files: MappedFile[], modDir: string, conditions: GameConditions | null): string[] {
+    if (!conditions) return [];
     const file = files.find((f) => f.path === `games/${modDir}/gameflow.json5`);
     if (!file) return [];
     const flow = parseJSON5(new TextDecoder().decode(file.data)) as AnyObj;
