@@ -237,8 +237,9 @@ const TO_ENFORCED = ['demo_delay', 'enable_killer_pushblocks', 'lockout_option_r
 /** Settings TRX 1.0 dropped. */
 const DROPPED = ['savegame_fmt_legacy', 'single_level', 'is_demo_version', 'demo_version', 'secret_track', 'gym_enabled',
     'cmd_init', 'cmd_title', 'cmd_death_in_demo', 'cmd_death_in_game', 'cmd_demo_end', 'cmd_demo_interrupt'];
-/** Sequence events that TRX 1.0 no longer has or needs. */
-const DROPPED_EVENTS = new Set(['start_game', 'stop_game', 'start_cine', 'set_cam_x', 'set_cam_y', 'set_cam_z', 'set_cam_angle']);
+/** Sequence events that TRX 1.0 no longer has or needs. It refuses a game flow with one it does not know. */
+const DROPPED_EVENTS = new Set(['start_game', 'stop_game', 'start_cine', 'stop_cine', 'set_cam_x', 'set_cam_y', 'set_cam_z', 'set_cam_angle',
+    'set_cutscene_pos', 'set_cutscene_angle', 'set_secret_count', 'fix_pyramid_secret']);
 /** Events TRX 1.0 has no counterpart for, which a level then plays without. */
 const LOST_EVENTS = new Set(['flip_map', 'mesh_swap']);
 /** Injections Lara needs since TRX 1.0, where her levels do not bring her shotgun and extra animations. */
