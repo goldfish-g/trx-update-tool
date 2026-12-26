@@ -114,8 +114,6 @@ local function build(from)
     return from < release
   end
 
-  local GAME = engine.game.version
-
   -- Set while a handler runs that, before TRX 1.10, ran before the level's
   -- items were set up.
   local early = false
@@ -563,30 +561,6 @@ local function build(from)
       TRACKED = "NO_REPEAT",
       DELAYED = "DELAY",
     })
-  end
-
-  -- TRX 1.0 made the monks of TR2 Lara's allies and the bandits their
-  -- enemies everywhere. Since 1.1 a level says so.
-  if older(1) and GAME == 2 then
-    engine.events.on_game_start(function()
-      local objects = engine.catalog.objects
-      for _, key in ipairs({ "monk_1", "monk_2", "monk_3" }) do
-        local ok, id = pcall(function()
-          return objects[key]
-        end)
-        if ok and id ~= nil then
-          engine.creatures.add_ally(id)
-        end
-      end
-      for _, key in ipairs({ "bandit_1", "bandit_2" }) do
-        local ok, id = pcall(function()
-          return objects[key]
-        end)
-        if ok and id ~= nil then
-          engine.creatures.add_ally_target(id)
-        end
-      end
-    end)
   end
 
   -----------------------------------------------------------------------------
@@ -1353,6 +1327,24 @@ local function build(from)
           return type(v) == "number" and v > amount
         end)
       end
+    end
+  end
+
+  -----------------------------------------------------------------------------
+  -- TRX 1.12: the weapons
+  -----------------------------------------------------------------------------
+
+  if older(13) then
+    -- The torch of TR4 is a weapon now, though it has no pickup, no
+    -- ammunition and no place in the inventory.
+    hooks_for("trx.weapons").get.all = function(value)
+      local weapons = {}
+      for _, weapon in ipairs(value.all) do
+        if weapon.id ~= engine.catalog.weapons.TORCH then
+          weapons[#weapons + 1] = weapon
+        end
+      end
+      return weapons
     end
   end
 

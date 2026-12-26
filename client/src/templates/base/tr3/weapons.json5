@@ -6,7 +6,7 @@
         },
         "ammo": {
             "initial_shots": 6,
-            "box_shots": 6,
+            "box_shots": 8,
         },
         "flash": {
             "shade": 2048,
@@ -649,6 +649,8 @@
         },
         "sound": {
             "fire": "",
+            "overlay": "gun_fire_explosion",
+            "overlay_pitch": 327680,
             "rapid_fire": "m16",
         },
         "stow": {
