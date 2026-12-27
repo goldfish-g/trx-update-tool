@@ -83,24 +83,22 @@ function baseName(path: string): string {
 
 /**
  * What the original program gave Lara at the start of the first level, besides
- * what the game flow gives her there. "New Game" played the second entry of the
- * flow, the one after her home, and only that entry had items of its own. A flow
- * that takes the weapons left her the shells of the shotgun, and the medipacks
- * and flares, which went with the ammunition; tomb3.exe left a small medipack.
+ * what the game flow gives her there: things of her own in level number 1, and
+ * none in another number that a game starts with. A flow that takes the weapons
+ * left her the shells of the shotgun, and the medipacks and flares, which went
+ * with the ammunition; tomb3.exe left a small medipack.
  */
-function startingItems(sequence: AnyObj[], slot: number, gameVersion: number): AnyObj[] {
+function startingItems(sequence: AnyObj[], number: number, gameVersion: number): AnyObj[] {
     const has = (type: string) => sequence.some((event) => event.type === type);
     const noWeapons = has('remove_weapons'), noAmmo = has('remove_ammo');
-    // A game that starts at a later entry was reached another way, and the
-    // program left Lara there what she carried.
-    if (slot !== 1 && (noWeapons || has('give_item'))) return [];
+    const own = number === 1;
     const give = (item: string, quantity?: number): AnyObj =>
         ({ type: 'give_item', object_id: item, ...(quantity ? { quantity } : {}) });
     const items: AnyObj[] = [];
-    if (gameVersion === 2 && !noWeapons) items.push(give('shotgun_item'));
-    if (gameVersion === 2 && noWeapons && !noAmmo) items.push(give('shotgun_ammo_item'));
-    if (!noAmmo) items.push(give('small_medipack_item'), give('large_medipack_item'), give('flare_item', 2));
-    else if (gameVersion === 3) items.push(give('small_medipack_item'));
+    if (own && gameVersion === 2 && !noWeapons) items.push(give('shotgun_item'));
+    if (own && gameVersion === 2 && noWeapons && !noAmmo) items.push(give('shotgun_ammo_item'));
+    if (own && !noAmmo) items.push(give('small_medipack_item'), give('large_medipack_item'), give('flare_item', 2));
+    if (gameVersion === 3 && noAmmo) items.push(give('small_medipack_item'));
     return items;
 }
 
