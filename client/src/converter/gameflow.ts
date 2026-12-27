@@ -86,7 +86,7 @@ function baseName(path: string): string {
  * what the game flow gives her there. "New Game" played the second entry of the
  * flow, the one after her home, and only that entry had items of its own. A flow
  * that takes the weapons left her the shells of the shotgun, and the medipacks
- * and flares, which went with the ammunition.
+ * and flares, which went with the ammunition; tomb3.exe left a small medipack.
  */
 function startingItems(sequence: AnyObj[], slot: number, gameVersion: number): AnyObj[] {
     const has = (type: string) => sequence.some((event) => event.type === type);
@@ -100,6 +100,7 @@ function startingItems(sequence: AnyObj[], slot: number, gameVersion: number): A
     if (gameVersion === 2 && !noWeapons) items.push(give('shotgun_item'));
     if (gameVersion === 2 && noWeapons && !noAmmo) items.push(give('shotgun_ammo_item'));
     if (!noAmmo) items.push(give('small_medipack_item'), give('large_medipack_item'), give('flare_item', 2));
+    else if (gameVersion === 3) items.push(give('small_medipack_item'));
     return items;
 }
 
@@ -459,6 +460,15 @@ async function buildGameflow(
                     const loopIdx = seq.findIndex((event) => event.type === 'loop_game');
                     seq.splice(Math.max(loopIdx, 0), 0, ...startingItems(seq, slots[first], gameVersion));
                     gameflow.levels[first].sequence = seq;
+                }
+                // Where a later level takes the ammunition, the flares and
+                // medipacks she carries there go with it.
+                for (const level of gameflow.levels.slice(first + 1)) {
+                    const seq: AnyObj[] = level.sequence || [];
+                    const at = seq.findIndex((event) => event.type === 'remove_ammo');
+                    if (at < 0 || level.type === 'gym') continue;
+                    seq.splice(at + 1, 0, { type: 'remove_flares' }, { type: 'remove_medipacks' });
+                    if (gameVersion === 3) seq.splice(at + 3, 0, { type: 'give_item', object_id: 'small_medipack_item' });
                 }
 
                 // The original engines gave Lara her pistols back on the
