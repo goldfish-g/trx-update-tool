@@ -499,7 +499,7 @@ export function mergeMoves(game: 2 | 3, own: readonly Move[], trx: readonly Move
     /** Where a frame of a set's move is in the move as it is now. */
     const now = (set: readonly Move[], i: number, frame: number) => samePart(frame, set[i]!.last, set === own ? version(i).last : (version(i).last + 1) / rounds(i) - 1);
     /** Where Lara lands in a move. Some tools send her past the end of a move of a single picture, where no key counts. */
-    const landing = (set: readonly Move[], i: number, frame: number) => (i < 0 ? frame : Math.min(now(set, i, frame), version(i).last));
+    const landing = (set: readonly Move[], i: number, frame: number) => (i < 0 || (set === trx && !taken.has(i)) ? frame : Math.min(now(set, i, frame), version(i).last));
     /** A set's ways to other moves, opening and landing at the same parts of the moves as they are now. */
     const ranges = (set: readonly Move[], i: number, list: readonly Range[]): Range[] =>
         Array.from({ length: set === own ? 1 : rounds(i) }, (_, round) => {
