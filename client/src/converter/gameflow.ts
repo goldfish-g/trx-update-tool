@@ -82,6 +82,29 @@ function baseName(path: string): string {
 }
 
 /**
+ * What the original program gave Lara at the start of the first level, besides
+ * what the game flow gives her there. "New Game" played the second entry of the
+ * flow, the one after her home, and only that entry had items of its own. A flow
+ * that takes the weapons left her the shells of the shotgun, and the medipacks
+ * and flares, which went with the ammunition; tomb3.exe left a small medipack.
+ */
+function startingItems(sequence: AnyObj[], slot: number, gameVersion: number): AnyObj[] {
+    const has = (type: string) => sequence.some((event) => event.type === type);
+    const noWeapons = has('remove_weapons'), noAmmo = has('remove_ammo');
+    // A game that starts at a later entry was reached another way, and the
+    // program left Lara there what she carried.
+    if (slot !== 1 && (noWeapons || has('give_item'))) return [];
+    const give = (item: string, quantity?: number): AnyObj =>
+        ({ type: 'give_item', object_id: item, ...(quantity ? { quantity } : {}) });
+    const items: AnyObj[] = [];
+    if (gameVersion === 2 && !noWeapons) items.push(give('shotgun_item'));
+    if (gameVersion === 2 && noWeapons && !noAmmo) items.push(give('shotgun_ammo_item'));
+    if (!noAmmo) items.push(give('small_medipack_item'), give('large_medipack_item'), give('flare_item', 2));
+    else if (gameVersion === 3) items.push(give('small_medipack_item'));
+    return items;
+}
+
+/**
  * Whether TRX takes longer to decode a film than it lasts, so that only its
  * sound comes, over a black screen: one in HEVC of more than Full HD.
  */
@@ -405,6 +428,7 @@ async function buildGameflow(
                 // first is Lara's home.
                 gameflow.levels = [];
                 const titleEntries: { title: string }[] = [];
+                const slots: number[] = [];
                 for (let i = 0; i < scriptInfo.filenames.length; i++) {
                     const base = baseName(scriptInfo.filenames[i]);
                     if (!uploaded[base] || base === titlePath) continue;
@@ -418,6 +442,7 @@ async function buildGameflow(
                     }
                     if (i === 0) entry.type = 'gym';
                     gameflow.levels.push(entry);
+                    slots.push(i);
 
                     const title =
                         (i < scriptInfo.levelTitles.length
@@ -429,60 +454,21 @@ async function buildGameflow(
 
                 // Lara starts the first level proper, not her home, with
                 // what she carries.
-                let firstLvl: AnyObj | null = null;
-                for (let i = 0; i < gameflow.levels.length; i++) {
-                    if (gameflow.levels[i].type !== 'gym') {
-                        firstLvl = gameflow.levels[i];
-                        break;
-                    }
+                const first = gameflow.levels.findIndex((level: AnyObj) => level.type !== 'gym');
+                if (first >= 0) {
+                    const seq: AnyObj[] = gameflow.levels[first].sequence || [];
+                    const loopIdx = seq.findIndex((event) => event.type === 'loop_game');
+                    seq.splice(Math.max(loopIdx, 0), 0, ...startingItems(seq, slots[first], gameVersion));
+                    gameflow.levels[first].sequence = seq;
                 }
-                if (firstLvl) {
-                    const seq: AnyObj[] = firstLvl.sequence || [];
-                    let hasGiveItem = false;
-                    let hasRemoveWeapons = false;
-                    for (let si = 0; si < seq.length; si++) {
-                        if (seq[si].type === 'give_item')
-                            hasGiveItem = true;
-                        if (seq[si].type === 'remove_weapons')
-                            hasRemoveWeapons = true;
-                    }
-                    if (!hasGiveItem && !hasRemoveWeapons) {
-                        const defaults: AnyObj[] =
-                            gameVersion === 3
-                                ? [
-                                    { type: 'give_item',
-                                      object_id: 'small_medipack_item' },
-                                    { type: 'give_item',
-                                      object_id: 'large_medipack_item' },
-                                    { type: 'give_item',
-                                      object_id: 'flare_item',
-                                      quantity: 2 },
-                                ]
-                                : [
-                                    { type: 'give_item',
-                                      object_id: 'shotgun_item' },
-                                    { type: 'give_item',
-                                      object_id: 'small_medipack_item' },
-                                    { type: 'give_item',
-                                      object_id: 'large_medipack_item' },
-                                    { type: 'give_item',
-                                      object_id: 'flare_item',
-                                      quantity: 2 },
-                                ];
-                        let loopIdx = -1;
-                        for (let si = 0; si < seq.length; si++) {
-                            if (seq[si].type === 'loop_game') {
-                                loopIdx = si;
-                                break;
-                            }
-                        }
-                        if (loopIdx >= 0) {
-                            seq.splice(loopIdx, 0, ...defaults);
-                        } else {
-                            seq.unshift(...defaults);
-                        }
-                        firstLvl.sequence = seq;
-                    }
+                // Where a later level takes the ammunition, the flares and
+                // medipacks she carries there go with it.
+                for (const level of gameflow.levels.slice(first + 1)) {
+                    const seq: AnyObj[] = level.sequence || [];
+                    const at = seq.findIndex((event) => event.type === 'remove_ammo');
+                    if (at < 0 || level.type === 'gym') continue;
+                    seq.splice(at + 1, 0, { type: 'remove_flares' }, { type: 'remove_medipacks' });
+                    if (gameVersion === 3) seq.splice(at + 3, 0, { type: 'give_item', object_id: 'small_medipack_item' });
                 }
 
                 // The original engines gave Lara her pistols back on the
