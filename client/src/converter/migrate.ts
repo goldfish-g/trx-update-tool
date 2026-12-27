@@ -14,6 +14,7 @@
 import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
 import { keepPlainColours } from './colours.ts';
+import { madeForOriginal } from './engine.ts';
 import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
 import { addMissingFrames } from './frames.ts';
