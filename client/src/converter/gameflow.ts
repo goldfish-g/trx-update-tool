@@ -103,6 +103,20 @@ function startingItems(sequence: AnyObj[], number: number, gameVersion: number):
 }
 
 /**
+ * The number each level is played as, which is its own as a rule. Some builders put
+ * a level in the list twice and have "New Game" go to the later number, which then
+ * is what the first of the two is played as too. Where "New Game" does not come to
+ * every file of the archive, or only behind a missing one, nothing changes.
+ */
+function playedNumbers(files: string[], newGame: number[], there: (file: string) => boolean): number[] {
+    const own = files.map((_, i) => i);
+    const missing = newGame.findIndex((i) => !there(files[i]));
+    const played = missing < 0 ? newGame : newGame.slice(0, missing);
+    if (files.slice(1).some((file) => there(file) && !played.some((i) => files[i] === file))) return own;
+    return own.map((i) => i === 0 || played.includes(i) ? i : played.find((number) => number > i && files[number] === files[i]) ?? i);
+}
+
+/**
  * Keeps the second copy of a level out of the game, but not out of the list:
  * a save knows its level by the place there, and one made in the copy, when it
  * was played, loads and leads on as before. What Lara gets on her way in she has
@@ -449,10 +463,12 @@ async function buildGameflow(
                 const titleEntries: { title: string }[] = [];
                 const numbers: number[] = [];
                 const copies: AnyObj[] = [];
+                const playedAs = playedNumbers(scriptInfo.filenames.map(baseName), scriptInfo.newGame,
+                    (base) => uploaded[base] && base !== titlePath);
                 for (let place = 0; place < scriptInfo.filenames.length; place++) {
                     const base = baseName(scriptInfo.filenames[place]);
                     if (!uploaded[base] || base === titlePath) continue;
-                    const i = scriptInfo.playedAs[place];
+                    const i = playedAs[place];
                     const entry: AnyObj = JSON.parse(
                         JSON.stringify(templateLevel));
                     entry.path = base;

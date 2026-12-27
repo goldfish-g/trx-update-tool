@@ -372,10 +372,19 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             sequences.push(null);
         }
 
-        // The levels an entry of the flow starts. "New Game" plays the entries in
-        // their order, so the first that starts a level is the one the player sees;
-        // a later one, often left over from the game the script was made from, is not.
-        const started = new Set<number>();
+        // "New Game" plays the first entry behind her home, whatever level that one
+        // starts, and each level goes on to the entry of the number after its own.
+        // Other entries that start one of these levels, often left over from the game
+        // the script was made from, are never played.
+        const playedBy = new Map<number, number>();
+        for (let seq = 2; seq < numLevels || (seq === numLevels && scriptOffsets[seq] < scriptSize);) {
+            const ops = readOpcodes(seq);
+            const level = ops.find(({ op }) => op === GFE.START_LEVEL)?.arg ?? -1;
+            if (level < 0 || level >= numLevels || playedBy.has(level)) break;
+            playedBy.set(level, seq);
+            if (ops.some(({ op }) => op === GFE.GAME_COMPLETE)) break;
+            seq = level + 2;
+        }
 
         // The first sequence is that of the program's start.
         const titleFmvs = readOpcodes(0).filter(({ op }) => op === GFE.PLAY_FMV).map(({ arg }) => arg);
@@ -390,8 +399,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             const levelTarget = ops.find(({ op }) => op === GFE.START_LEVEL)?.arg ?? -1;
             const startsLevel = levelTarget >= 0 && levelTarget < numLevels;
             const idx = startsLevel ? levelTarget : seq;
-            if (started.has(idx)) continue;
-            if (startsLevel && seq > 1) started.add(idx); // the entries before are the title and her home
+            if ((playedBy.get(idx) ?? seq) !== seq) continue;
 
             const result = translateSequence(ops);
             followConditions(ops);
@@ -400,14 +408,10 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             sequences[idx] = result.sequence;
         }
 
-        const file = (i: number) => filenames[i].toLowerCase().split(/[\\/]/).pop();
-        const playedAs = filenames.map((_, i) =>
-            i === 0 || started.has(i) ? i : [...started].find((number) => number > i && file(number) === file(i)) ?? i);
-
         return {
             filenames: filenames,
             levelTitles: levelTitles,
-            playedAs: playedAs,
+            newGame: [...playedBy.keys()],
             musicTracks: musicTracks,
             sequences: sequences,
             titleSoundId: titleSoundId,
