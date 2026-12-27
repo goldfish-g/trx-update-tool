@@ -18,6 +18,7 @@ import { addMissingFrames } from './frames.ts';
 import { applyLevelRules } from './levelrules.ts';
 import { keepLighting } from './lighting.ts';
 import { blackenSkies } from './sky.ts';
+import { keepLaraMoves } from './laramoves.ts';
 import { settleSoundTables } from './soundtable.ts';
 import { endSunsets } from './sunset.ts';
 import { baseGame } from './basegame.ts';
@@ -116,6 +117,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs }));
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...namePlainObjects(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...await keepLaraMoves(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...fitMeshEdits(data.files, options.modDir));
     notes.push(...addMissingFrames(data.files, options.modDir));
     notes.push(...settleSoundTables(data.files, options.modDir));

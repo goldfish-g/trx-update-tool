@@ -19,6 +19,7 @@ Upload a ZIP of your custom level data, and the converter will produce a ready-t
 - Generates `gameflow.json5` and localized `strings-*.json5` from templates
 - Translates games made for the engines before TRX (Tomb1Main, TR1X, TR2X, and Tomb2Main and Tomb3Main, the names TR2X and an abandoned TR3 project went by) into TRX packages: their game flow, strings and injections take the shape TRX 1.0 read, then go the rest of the way like any older TRX game
 - Optionally injects a `level_default` outfit so custom levels can use their embedded Lara model
+- Keeps the moves the builder of a Tomb Raider II or III level gave Lara at switches, buttons and keyholes, when she picks something up, stands or dies: TRX replaces her whole set of animations with its own, so the converter puts the builder's into a copy of it. Where the builder changed how she runs, jumps or climbs too, all of TRX's moves stay
 - Detects multi-language audio (remastered releases) and lets you pick one
 - Reads ZIP archives whose entries 7-Zip compressed with LZMA
 - Brings levels made for an older TRX up to date with the renames in TRX's migration guide, and lists what still needs porting by hand
@@ -133,6 +134,17 @@ new release with all of TRX's tags:
 
   ```bash
   node scripts/extract-stock-pictures.mjs <directory with games/<game>/images>
+  ```
+- `client/src/templates/base/lara_tr2.ts` and `lara_tr3.ts` hold TRX's own set of
+  Lara's moves, `lara_animations.bin`, which is not in its repository either, and
+  `client/src/converter/laramoves.generated.ts` tells the moves of the original
+  games' levels from a builder's. The script needs the files of an engine build
+  and every level of the original Tomb Raider II and III. It names the moves and
+  links TRX changed itself: `TRX_MOVES` and `TRX_LINKS` in `laramoves.ts` have to
+  list them all, and then it names none.
+
+  ```bash
+  node scripts/extract-lara-moves.mjs <directory with games/<game>/injections> <directory with the levels>...
   ```
 - `CURRENT_RELEASE` in `client/src/converter/lua.ts` is the TRX 1.x release a
   game counts as made for when nothing tells. Raise it with every release.
