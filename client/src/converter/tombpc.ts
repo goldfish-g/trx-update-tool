@@ -91,7 +91,7 @@ const TR2_INV_KEYS: string[] = [
 const TR3_INV_KEYS: string[] = [
     'pistols_item',           // 0
     'shotgun_item',           // 1
-    'autos_item',             // 2, the Desert Eagle
+    'desert_eagle_item',      // 2
     'uzis_item',              // 3
     'harpoon_gun_item',       // 4
     'm16_item',               // 5, the MP5
