@@ -54,6 +54,9 @@ export type SettleOptions = {
 /** TR1X's names of the stock game's pictures, which TRX ships under these. */
 const STOCK_PICTURES: Record<string, string> = { cred1: 'credits_1.webp', cred2: 'credits_2.webp', cred3: 'credits_3.webp', eidospc: 'eidos.webp' };
 
+/** A directory no game has, for a file TRX is not to find. */
+const NOT_BROUGHT = 'not-brought';
+
 /** Sequence events that end the game: no level after one is played. */
 const GAME_ENDS = new Set(['total_stats', 'exit_to_title', 'play_credits']);
 
@@ -74,6 +77,9 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
         if (!needs.some((other) => other.to === to)) needs.push({ kind, name, to });
     };
     const fetchedLevels: string[] = [];
+    // Whether it plays levels of the original game, beyond Lara's home, the
+    // title and cutscenes: such a game rebuilds the original.
+    let playsOriginalLevels = false;
 
     // What the game can reach: its home, its levels from the first up to the
     // one that ends the game, the cutscenes those play, and the videos the
@@ -176,6 +182,7 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
             const cut = !(stock in base.levels);
             need(cut ? 'cut' : 'level', stock, `${cut ? 'cuts' : 'levels'}/${stock}`);
             fetchedLevels.push(stock);
+            if (table === 'levels' && entry.type !== 'gym') playsOriginalLevels = true;
             entry.path = stock;
             // The original's level carries the original's Lara, as TRX's own
             // outfits for the game draw her, guns and all.
@@ -207,6 +214,7 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
     // apart, so a name spelt otherwise than the file takes the file's
     // spelling. TRX tries a picture's or video's other extensions itself.
     let respelt = 0;
+    let unshown = 0;
     const byLower = new Map<string, string>();
     for (const f of files) if (f.path.startsWith(prefix)) byLower.set(f.path.slice(prefix.length).toLowerCase(), f.path.slice(prefix.length));
     const respell = (holder: AnyObj, key: string, dir: string, extensions: string[]): void => {
@@ -275,22 +283,28 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
         }
 
         // The videos it plays: the title's and those of the levels and
-        // cutscenes it reaches, and the ones played as the game starts.
+        // cutscenes it reaches, and the ones played as the game starts. The
+        // original's come with a game that plays the original's levels too.
+        // Any other names them only because its game flow was made from the
+        // stock one: its archive shows none of them, and as TRX would find
+        // them in the original where the player has it, they go by a name
+        // it finds nowhere. TRX passes over a video it does not find.
         const fmvs: unknown[] = Array.isArray(flow.fmvs) ? flow.fmvs : [];
         const fmvIds = new Set(playedEvents('play_fmv', 'fmv_id'));
         fmvs.forEach((fmv, id) => {
-            if (isObject(fmv) && (fmv.legal === true || fmv.intro === true)) fmvIds.add(id);
-        });
-        for (const id of fmvIds) {
-            const fmv = fmvs[id];
-            if (!isObject(fmv) || typeof fmv.path !== 'string') continue;
+            if (!isObject(fmv) || typeof fmv.path !== 'string') return;
             const stem = baseName(fmv.path).toLowerCase().replace(/\.[^.]+$/, '');
-            if (own(new RegExp(`^fmv/${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.[a-z0-9]+$`))) continue;
+            if (own(new RegExp(`^fmv/${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.[a-z0-9]+$`))) return;
             const stock = base.fmvs.find((name) => name.replace(/\.[^.]+$/, '') === stem);
-            if (stock === undefined) continue;
-            fmv.path = stock;
-            need('fmv', stock, `fmv/${stock}`);
-        }
+            if (stock === undefined) return;
+            if (!playsOriginalLevels) {
+                fmv.path = `${NOT_BROUGHT}/${stock}`;
+                unshown++;
+            } else if (fmvIds.has(id) || fmv.legal === true || fmv.intro === true) {
+                fmv.path = stock;
+                need('fmv', stock, `fmv/${stock}`);
+            }
+        });
 
         // Its music. Once a game has music of its own TRX plays only from
         // it, so every track the game may play has to be there: the ones
@@ -335,7 +349,7 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
 
     const before = new TextDecoder().decode(file.data);
     const after = JSON.stringify(flow, null, 4);
-    if (renamedLevels + stood + dropped + renamedInjections + lostInjections.size + respelt + needs.length === 0 && !borrowedTitle) return [];
+    if (renamedLevels + stood + dropped + renamedInjections + lostInjections.size + respelt + unshown + needs.length === 0 && !borrowedTitle) return [];
     if (after !== before) file.data = new TextEncoder().encode(after);
 
     const notes: string[] = [];
@@ -359,6 +373,7 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
         ].filter(Boolean);
         notes.push(`Takes from the original game what it uses and does not bring, which comes from the server: ${parts.join(', ')}.`);
     }
+    if (unshown > 0) notes.push("Left out the original game's videos its game flow names and its archive does not bring, as it plays none of the original's levels.");
     if (borrowedTitle) notes.push("Its title level is the original game's where the player has it, and one of its own levels where not.");
     if (respelt > 0) notes.push(`Spelt ${plural(respelt, 'file name')} as the files are, as TRX tells case apart.`);
     if (renamedInjections > 0) notes.push(`Named ${plural(renamedInjections, 'injection')} the way TRX looks them up now.`);
