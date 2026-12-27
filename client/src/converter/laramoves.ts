@@ -518,7 +518,8 @@ export function mergeMoves(game: 2 | 3, own: readonly Move[], trx: readonly Move
         return {
             ...theirs,
             ...(taken.has(i) ? { rate: mine.rate, last: mine.last, pace: [mine.pace[0], mine.pace[1], theirs.pace[2], theirs.pace[3]], commands: mine.commands, pictures: mine.pictures } : {}),
-            ...nextOf(linked(mine.next) && (mine.next !== theirs.next || mine.nextFrame !== theirs.nextFrame) ? own : trx),
+            // Back into itself, a frame of the builder's counts even where TRX's set has the same number: it is another part of a longer move.
+            ...nextOf(linked(mine.next) && (mine.next !== theirs.next || mine.nextFrame !== theirs.nextFrame || (mine.next === i && taken.has(i))) ? own : trx),
             changes: theirs.changes.flatMap((change, j) => {
                 // A move may name a goal more than once, each time with other frames.
                 const [ours, others] = [mine, theirs].map((set) => set.changes.filter((other) => other.goal === change.goal).flatMap((other) => other.ranges)) as [Range[], Range[]];
