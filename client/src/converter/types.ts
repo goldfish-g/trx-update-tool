@@ -26,6 +26,12 @@ export type ConversionResult = {
 export type ScriptInfo = {
     filenames: string[];
     levelTitles: string[];
+    /**
+     * The number each level is played as. That is its own, but where no entry of
+     * the flow starts it and one starts a later number with the same file, it is
+     * that one.
+     */
+    playedAs: number[];
     musicTracks: number[];
     sequences: (Record<string, unknown>[] | null)[];
     titleSoundId: number;

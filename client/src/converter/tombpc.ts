@@ -372,6 +372,11 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             sequences.push(null);
         }
 
+        // The levels an entry of the flow starts. "New Game" plays the entries in
+        // their order, so the first that starts a level is the one the player sees;
+        // a later one, often left over from the game the script was made from, is not.
+        const started = new Set<number>();
+
         // The first sequence is that of the program's start.
         const titleFmvs = readOpcodes(0).filter(({ op }) => op === GFE.PLAY_FMV).map(({ arg }) => arg);
 
@@ -382,27 +387,27 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             }
 
             const ops = readOpcodes(seq);
+            const levelTarget = ops.find(({ op }) => op === GFE.START_LEVEL)?.arg ?? -1;
+            const startsLevel = levelTarget >= 0 && levelTarget < numLevels;
+            const idx = startsLevel ? levelTarget : seq;
+            if (started.has(idx)) continue;
+            if (startsLevel && seq > 1) started.add(idx); // the entries before are the title and her home
+
             const result = translateSequence(ops);
             followConditions(ops);
-
-            let levelTarget = -1;
-            for (let i = 0; i < ops.length; i++) {
-                if (ops[i].op === GFE.START_LEVEL) {
-                    levelTarget = ops[i].arg;
-                    break;
-                }
-            }
-
-            const idx = (levelTarget >= 0 && levelTarget < numLevels)
-                ? levelTarget : seq;
             if (idx >= numLevels) continue;
             musicTracks[idx] = result.music_track;
             sequences[idx] = result.sequence;
         }
 
+        const file = (i: number) => filenames[i].toLowerCase().split(/[\\/]/).pop();
+        const playedAs = filenames.map((_, i) =>
+            i === 0 || started.has(i) ? i : [...started].find((number) => number > i && file(number) === file(i)) ?? i);
+
         return {
             filenames: filenames,
             levelTitles: levelTitles,
+            playedAs: playedAs,
             musicTracks: musicTracks,
             sequences: sequences,
             titleSoundId: titleSoundId,

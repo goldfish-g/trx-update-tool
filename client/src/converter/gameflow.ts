@@ -105,6 +105,27 @@ function startingItems(sequence: AnyObj[], slot: number, gameVersion: number): A
 }
 
 /**
+ * Keeps the second copy of a level out of the game, but not out of the list:
+ * a save knows its level by the place there, and one made in the copy, when it
+ * was played, loads and leads on as before. What Lara gets on her way in she has
+ * from the first.
+ */
+function passCopies(levels: AnyObj[], copies: AnyObj[]): void {
+    for (const copy of copies) {
+        copy.sequence = copy.sequence.filter((event: AnyObj) => !/^(give_item|remove_\w+)$/.test(event.type));
+        // On the way in this goes on to the next level at once. In a level that
+        // is loaded or begun again it does nothing.
+        if (levels.slice(levels.indexOf(copy)).some((level) => !copies.includes(level))) copy.sequence.unshift({ type: 'level_complete' });
+    }
+    // With nothing but copies behind it, the last level is the end.
+    const last = levels.filter((level) => !copies.includes(level)).pop();
+    if (last?.sequence?.length && copies.includes(levels[levels.length - 1])) {
+        const events: AnyObj[] = last.sequence.slice();
+        if (events.pop()?.type === 'level_complete') last.sequence = [...events, { type: 'exit_to_title' }];
+    }
+}
+
+/**
  * Whether TRX takes longer to decode a film than it lasts, so that only its
  * sound comes, over a black screen: one in HEVC of more than Full HD.
  */
@@ -428,10 +449,12 @@ async function buildGameflow(
                 // first is Lara's home.
                 gameflow.levels = [];
                 const titleEntries: { title: string }[] = [];
-                const slots: number[] = [];
-                for (let i = 0; i < scriptInfo.filenames.length; i++) {
-                    const base = baseName(scriptInfo.filenames[i]);
+                const numbers: number[] = [];
+                const copies: AnyObj[] = [];
+                for (let place = 0; place < scriptInfo.filenames.length; place++) {
+                    const base = baseName(scriptInfo.filenames[place]);
                     if (!uploaded[base] || base === titlePath) continue;
+                    const i = scriptInfo.playedAs[place];
                     const entry: AnyObj = JSON.parse(
                         JSON.stringify(templateLevel));
                     entry.path = base;
@@ -441,8 +464,9 @@ async function buildGameflow(
                         entry.sequence = renumber(scriptInfo.sequences[i] as AnyObj[]);
                     }
                     if (i === 0) entry.type = 'gym';
+                    if (numbers.includes(i)) copies.push(entry);
                     gameflow.levels.push(entry);
-                    slots.push(i);
+                    numbers.push(i);
 
                     const title =
                         (i < scriptInfo.levelTitles.length
@@ -458,7 +482,7 @@ async function buildGameflow(
                 if (first >= 0) {
                     const seq: AnyObj[] = gameflow.levels[first].sequence || [];
                     const loopIdx = seq.findIndex((event) => event.type === 'loop_game');
-                    seq.splice(Math.max(loopIdx, 0), 0, ...startingItems(seq, slots[first], gameVersion));
+                    seq.splice(Math.max(loopIdx, 0), 0, ...startingItems(seq, numbers[first], gameVersion));
                     gameflow.levels[first].sequence = seq;
                 }
                 // Where a later level takes the ammunition, the flares and
@@ -474,7 +498,7 @@ async function buildGameflow(
                 // The original engines gave Lara her pistols back on the
                 // level after one that took her weapons; TRX's own game
                 // flows say so for the Diving Area and Area 51.
-                const levelList: AnyObj[] = gameflow.levels;
+                const levelList: AnyObj[] = gameflow.levels.filter((level: AnyObj) => !copies.includes(level));
                 for (let i = 1; i < levelList.length; i++) {
                     const before: AnyObj[] = levelList[i - 1].sequence || [];
                     if (!before.some((e) => e.type === 'remove_weapons')) continue;
@@ -486,6 +510,7 @@ async function buildGameflow(
                     else seq.unshift(pistols);
                     levelList[i].sequence = seq;
                 }
+                passCopies(gameflow.levels, copies);
 
                 gameflow.engine = gameVersion;
                 gameflow.extends = extendsBase;
