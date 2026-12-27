@@ -61,7 +61,7 @@ export function lookPrint(data: Uint8Array, level: LevelObjects, object: LevelOb
  * the level lacks the original takes the level's first meshes, which are
  * Lara's own, so nothing changes hands (3857).
  */
-function exchangesOf(data: Uint8Array): { effect: number; key: string | null }[] | null {
+function exchangesOf(data: Uint8Array, looks: ReadonlySet<string>): { effect: number; key: string | null }[] | null {
     const lara = readLevelMoves(data);
     const level = readLevelObjects(data);
     if (!lara || !level) return null;
@@ -73,7 +73,7 @@ function exchangesOf(data: Uint8Array): { effect: number; key: string | null }[]
         const object = level.objects.find((other) => other.id === slots[lara.game]);
         found.push({ effect, key: object ? key : null });
         if (!object) continue;
-        if (!LOOKS.has(lookPrint(data, level, object) ?? '')) return null;
+        if (!looks.has(lookPrint(data, level, object) ?? '')) return null;
         known = true;
     }
     return known ? found : null;
@@ -84,47 +84,53 @@ function script(exchanges: readonly { effect: number; key: string | null }[]): s
         'do',
         '  -- One of Lara\'s moves changes her look; see the converter\'s laralook.ts.',
         '  local trx = _G.trx',
+        '  local lara = trx.lara',
         '  local store = trx.store.level',
         '',
-        '  local function dress()',
+        '  local function put_on(mesh)',
         '    local worn = store.look and store.look.worn or "lara"',
-        `    for mesh = 0, ${JOINTS - 1} do`,
-        '      if worn == "lara" then',
-        '        trx.lara.clear_mesh(mesh)',
-        '      else',
-        '        trx.lara.set_mesh(mesh, trx.catalog.objects[worn], mesh)',
-        '      end',
+        '    if worn == "lara" then',
+        '      lara.clear_mesh(mesh)',
+        '    else',
+        '      lara.set_mesh(mesh, trx.catalog.objects[worn], mesh)',
         '    end',
         '  end',
         '',
-        '  -- Whose meshes lie in Lara\'s place and in that of the other object.',
-        '  local function exchange(key)',
-        '    local look = store.look or { lara = "lara" }',
-        '    look.lara, look[key] = look[key] or key, look.lara',
-        '    store.look = look',
+        '  local function dress()',
+        `    for mesh = 0, ${JOINTS - 1} do put_on(mesh) end`,
         '  end',
         '',
-        ...exchanges.flatMap(({ effect, key }) => [
-            `  trx.events.on_flip_effect(${effect}, function(_, item_num)`,
-            '    if item_num == trx.lara.item.num then',
-            ...(key === null ? [] : [`      exchange("${key}")`]),
-            ...(effect === 20 ? ['      if store.look then store.look.worn = store.look.lara end', '      dress()'] : []),
-            '    end',
-            '  end)',
-        ]),
+        '  -- Runs an effect of the original: whose meshes lie in Lara\'s place and in',
+        '  -- that of the other object, if the level has it, and what she wears.',
+        '  local function run(effect, key, item_num)',
+        '    if lara.item == nil or item_num ~= lara.item.num then return end',
+        '    local look = store.look or { lara = "lara" }',
+        '    if key ~= nil then look.lara, look[key] = look[key] or key, look.lara end',
+        '    if effect == 20 then look.worn = look.lara end',
+        '    store.look = look',
+        '    if effect == 20 then dress() end',
+        '  end',
+        '',
+        ...exchanges.map(({ effect, key }) => `  trx.events.on_flip_effect(${effect}, function(_, item_num) run(${effect}, ${key === null ? 'nil' : `"${key}"`}, item_num) end)`),
         '  trx.events.on_game_start(dress)',
+        '',
+        '  -- TRX gives her back the head of her outfit when she has put a weapon away,',
+        '  -- and with another outfit.',
+        '  trx.events.after_control(function()',
+        '    if store.look and store.look.worn and store.look.worn ~= "lara" and lara.gun_status ~= lara.GunState.READY then put_on(lara.Mesh.HEAD) end',
+        '  end)',
         'end',
         '',
     ].join('\n');
 }
 
 /** Gives a level whose Lara changes her look in a move the script that does it. */
-export function keepLaraLooks(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): string[] {
+export function keepLaraLooks(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[], looks: ReadonlySet<string> = LOOKS): string[] {
     if ((gameVersion !== 2 && gameVersion !== 3) || !madeForOriginal(upload)) return [];
     const prefix = `games/${modDir}/`;
     const names: string[] = [];
     for (const file of files.filter((other) => other.path.startsWith(prefix + 'levels/') && /\.tr2$/i.test(other.path))) {
-        const exchanges = exchangesOf(file.data);
+        const exchanges = exchangesOf(file.data, looks);
         if (!exchanges) continue;
         const name = file.path.slice(prefix.length + 'levels/'.length);
         const path = `${prefix}scripts/${name.split('/').pop()!.toLowerCase().replace(/\.[^.]+$/, '')}.lua`;
