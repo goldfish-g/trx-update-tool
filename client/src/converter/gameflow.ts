@@ -83,25 +83,53 @@ function baseName(path: string): string {
 
 /**
  * What the original program gave Lara at the start of the first level, besides
- * what the game flow gives her there. "New Game" played the second entry of the
- * flow, the one after her home, and only that entry had items of its own. A flow
- * that takes the weapons left her the shells of the shotgun, and the medipacks
- * and flares, which went with the ammunition; tomb3.exe left a small medipack.
+ * what the game flow gives her there: things of her own in level number 1, and
+ * none in another number that a game starts with. A flow that takes the weapons
+ * left her the shells of the shotgun, and the medipacks and flares, which went
+ * with the ammunition; tomb3.exe left a small medipack.
  */
-function startingItems(sequence: AnyObj[], slot: number, gameVersion: number): AnyObj[] {
+function startingItems(sequence: AnyObj[], number: number, gameVersion: number): AnyObj[] {
     const has = (type: string) => sequence.some((event) => event.type === type);
     const noWeapons = has('remove_weapons'), noAmmo = has('remove_ammo');
-    // A game that starts at a later entry was reached another way, and the
-    // program left Lara there what she carried.
-    if (slot !== 1 && (noWeapons || has('give_item'))) return [];
+    const own = number === 1;
     const give = (item: string, quantity?: number): AnyObj =>
         ({ type: 'give_item', object_id: item, ...(quantity ? { quantity } : {}) });
     const items: AnyObj[] = [];
-    if (gameVersion === 2 && !noWeapons) items.push(give('shotgun_item'));
-    if (gameVersion === 2 && noWeapons && !noAmmo) items.push(give('shotgun_ammo_item'));
-    if (!noAmmo) items.push(give('small_medipack_item'), give('large_medipack_item'), give('flare_item', 2));
-    else if (gameVersion === 3) items.push(give('small_medipack_item'));
+    if (own && gameVersion === 2 && !noWeapons) items.push(give('shotgun_item'));
+    if (own && gameVersion === 2 && noWeapons && !noAmmo) items.push(give('shotgun_ammo_item'));
+    if (own && !noAmmo) items.push(give('small_medipack_item'), give('large_medipack_item'), give('flare_item', 2));
+    if (gameVersion === 3 && noAmmo) items.push(give('small_medipack_item'));
     return items;
+}
+
+/**
+ * The number each level is played as, which is its own as a rule. Some builders put
+ * a level in the list twice and have "New Game" go to the later number, which then
+ * is what the first of the two is played as too. Where "New Game" does not come to
+ * every file of the archive, or only behind a missing one, or where another level
+ * follows the second copies, nothing changes.
+ */
+function playedNumbers(files: string[], newGame: number[], there: (file: string) => boolean): number[] {
+    const own = files.map((_, i) => i);
+    const missing = newGame.findIndex((i) => !there(files[i]));
+    const played = missing < 0 ? newGame : newGame.slice(0, missing);
+    if (files.slice(1).some((file) => there(file) && !played.some((i) => files[i] === file))) return own;
+    const numbers = own.map((i) => i === 0 || played.includes(i) ? i : played.find((number) => number > i && files[number] === files[i]) ?? i);
+    const brought = numbers.filter((_, i) => there(files[i]));
+    const isCopy = brought.map((number, i) => brought.indexOf(number) < i);
+    return isCopy.includes(true) && isCopy.slice(isCopy.indexOf(true)).includes(false) ? own : numbers;
+}
+
+/**
+ * Ends the game before the second copies of its levels, which stay in the list as
+ * they are: a save knows its level by the place there, and one made in a copy, when
+ * it was played, loads and leads on as before.
+ */
+function endBeforeCopies(levels: AnyObj[], copies: AnyObj[]): void {
+    if (copies.length === 0) return;
+    const last = levels.filter((level) => !copies.includes(level)).pop();
+    const events: AnyObj[] = (last?.sequence ?? []).slice();
+    if (last && events.pop()?.type === 'level_complete') last.sequence = [...events, { type: 'exit_to_title' }];
 }
 
 /**
@@ -428,10 +456,14 @@ async function buildGameflow(
                 // first is Lara's home.
                 gameflow.levels = [];
                 const titleEntries: { title: string }[] = [];
-                const slots: number[] = [];
-                for (let i = 0; i < scriptInfo.filenames.length; i++) {
-                    const base = baseName(scriptInfo.filenames[i]);
+                const numbers: number[] = [];
+                const copies: AnyObj[] = [];
+                const playedAs = playedNumbers(scriptInfo.filenames.map(baseName), scriptInfo.newGame,
+                    (base) => uploaded[base] && base !== titlePath);
+                for (let place = 0; place < scriptInfo.filenames.length; place++) {
+                    const base = baseName(scriptInfo.filenames[place]);
                     if (!uploaded[base] || base === titlePath) continue;
+                    const i = playedAs[place];
                     const entry: AnyObj = JSON.parse(
                         JSON.stringify(templateLevel));
                     entry.path = base;
@@ -441,8 +473,9 @@ async function buildGameflow(
                         entry.sequence = renumber(scriptInfo.sequences[i] as AnyObj[]);
                     }
                     if (i === 0) entry.type = 'gym';
+                    if (numbers.includes(i)) copies.push(entry);
                     gameflow.levels.push(entry);
-                    slots.push(i);
+                    numbers.push(i);
 
                     const title =
                         (i < scriptInfo.levelTitles.length
@@ -458,7 +491,7 @@ async function buildGameflow(
                 if (first >= 0) {
                     const seq: AnyObj[] = gameflow.levels[first].sequence || [];
                     const loopIdx = seq.findIndex((event) => event.type === 'loop_game');
-                    seq.splice(Math.max(loopIdx, 0), 0, ...startingItems(seq, slots[first], gameVersion));
+                    seq.splice(Math.max(loopIdx, 0), 0, ...startingItems(seq, numbers[first], gameVersion));
                     gameflow.levels[first].sequence = seq;
                 }
                 // Where a later level takes the ammunition, the flares and
@@ -486,6 +519,7 @@ async function buildGameflow(
                     else seq.unshift(pistols);
                     levelList[i].sequence = seq;
                 }
+                endBeforeCopies(gameflow.levels, copies);
 
                 gameflow.engine = gameVersion;
                 gameflow.extends = extendsBase;

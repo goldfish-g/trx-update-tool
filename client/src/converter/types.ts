@@ -26,6 +26,8 @@ export type ConversionResult = {
 export type ScriptInfo = {
     filenames: string[];
     levelTitles: string[];
+    /** The numbers of the levels "New Game" goes through, as they come. */
+    newGame: number[];
     musicTracks: number[];
     sequences: (Record<string, unknown>[] | null)[];
     titleSoundId: number;
