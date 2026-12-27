@@ -130,6 +130,13 @@ const NAMED_THINGS: string[] = [
 /** How many texts of the PC program stand before those lists. */
 const NUM_PC_STRINGS = 41;
 
+/**
+ * The room the original programs have for the rewards for secrets, one place for each
+ * item. The items a level starts with stand right behind it, so a number past its end
+ * gives one of those: 32 is the pistols, which some builders gave that way.
+ */
+const SECRET_REWARDS = 32;
+
 interface Opcode {
     op: number;
     arg: number;
@@ -321,9 +328,9 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
 
                 case GFE.ADD_TO_INV:
                     if (arg >= 0) {
-                        const itemIdx = arg >= 1000 ? arg - 1000 : arg;
-                        const invType = arg >= 1000 ? 'give_item' : 'add_secret_reward';
-                        const objKey = invKeys[itemIdx];
+                        const gift = arg - (arg >= 1000 ? 1000 : SECRET_REWARDS);
+                        const invType = gift >= 0 ? 'give_item' : 'add_secret_reward';
+                        const objKey = invKeys[gift >= 0 ? gift : arg];
                         if (objKey) {
                             target.push({ type: invType, object_id: objKey });
                         }
