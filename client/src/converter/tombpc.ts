@@ -275,7 +275,10 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
                     break;
 
                 case GFE.REMOVE_AMMO:
-                    target.push({ type: 'remove_ammo' });
+                    // The original took the flares and the medipacks with the
+                    // ammunition; tomb3.exe left one small medipack.
+                    target.push({ type: 'remove_ammo' }, { type: 'remove_flares' }, { type: 'remove_medipacks' });
+                    if (gameVersion === 3) target.push({ type: 'give_item', object_id: 'small_medipack_item' });
                     break;
 
                 case GFE.NO_FLOOR:

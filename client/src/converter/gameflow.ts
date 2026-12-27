@@ -90,14 +90,13 @@ function baseName(path: string): string {
  */
 function startingItems(sequence: AnyObj[], slot: number, gameVersion: number): AnyObj[] {
     const has = (type: string) => sequence.some((event) => event.type === type);
-    const noWeapons = has('remove_weapons');
+    const noWeapons = has('remove_weapons'), noAmmo = has('remove_ammo');
     // A game that starts at a later entry was reached another way, and the
     // program left Lara there what she carried.
     if (slot !== 1 && (noWeapons || has('give_item'))) return [];
     const give = (item: string, quantity?: number): AnyObj =>
         ({ type: 'give_item', object_id: item, ...(quantity ? { quantity } : {}) });
     const items: AnyObj[] = [];
-    const noAmmo = noWeapons && has('remove_ammo');
     if (gameVersion === 2 && !noWeapons) items.push(give('shotgun_item'));
     if (gameVersion === 2 && noWeapons && !noAmmo) items.push(give('shotgun_ammo_item'));
     if (!noAmmo) items.push(give('small_medipack_item'), give('large_medipack_item'), give('flare_item', 2));
