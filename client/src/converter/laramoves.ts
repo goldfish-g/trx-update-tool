@@ -459,10 +459,24 @@ export function looksSame(a: Move, b: Move): boolean {
     return Math.max(...each) <= 30;
 }
 
-/** What moves Lara in an animation: its pace, and the steps and jumps among its commands. */
-const drive = (move: Move) => JSON.stringify([move.pace.slice(0, 2), move.commands.filter(([kind]) => kind === 1 || kind === 2)]);
+/** Commands that move Lara: a step from one place to another, and the speeds of a jump. */
+const shifts = (move: Move) => move.commands.filter(([kind]) => kind === 1 || kind === 2);
+
+/** Whether two animations move Lara the same way. Tools round, so a unit or two does not count. */
+function sameWay(a: Move, b: Move): boolean {
+    const [ours, theirs] = [shifts(a), shifts(b)];
+    return [0, 1].every((i) => Math.abs(a.pace[i]! - b.pace[i]!) < 6554)
+        && ours.length === theirs.length
+        && ours.every((shift, i) => shift[0] === theirs[i]![0] && shift.every((value, j) => Math.abs(value - theirs[i]![j]!) <= 2));
+}
 
 const sameRanges = (a: Range[], b: Range[]) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The frame of another version of a move that shows the same part of it. */
+function samePart(frame: number, from: Move, to: Move): number {
+    if (from.last === to.last || frame <= 0) return frame;
+    return frame >= from.last ? frame - from.last + to.last : Math.round((frame * to.last) / from.last);
+}
 
 /**
  * TRX's animations with the builder's in their places, and which those are.
@@ -470,37 +484,158 @@ const sameRanges = (a: Range[], b: Range[]) => JSON.stringify(a) === JSON.string
  */
 export function mergeMoves(game: 2 | 3, own: readonly Move[], trx: readonly Move[], wanted: (move: number) => boolean = () => true): { moves: Move[]; taken: number[] } {
     const count = ORIGINAL_MOVES[game]!;
+    const mayTake = (i: number) => i < count && !TRX_MOVES[game]!.has(i) && wanted(i);
     const taken = new Set<number>();
     for (let i = 0; i < count; i++) {
-        if (TRX_MOVES[game]!.has(i) || !wanted(i)) continue;
-        if (drive(own[i]!) !== drive(trx[i]!) || !looksSame(own[i]!, trx[i]!)) taken.add(i);
+        if (mayTake(i) && (!sameWay(own[i]!, trx[i]!) || !looksSame(own[i]!, trx[i]!))) taken.add(i);
     }
+    const version = (i: number) => (taken.has(i) ? own[i]! : trx[i]!);
+    /** A set's ways to other moves, opening and landing at the same parts of the moves as they are now. */
+    const range = (set: readonly Move[], i: number, { from, to, move, frame }: Range): Range => ({
+        from: samePart(from, set[i]!, version(i)),
+        to: samePart(to, set[i]!, version(i)),
+        move,
+        frame: move < 0 ? frame : samePart(frame, set[move]!, version(move)),
+    });
     const moves = trx.map((theirs, i): Move => {
-        if (i >= count || TRX_MOVES[game]!.has(i) || !wanted(i)) return theirs;
-        const mine = own[i]!;
-        const move: Move = taken.has(i)
-            ? { ...theirs, rate: mine.rate, last: mine.last, pace: [mine.pace[0], mine.pace[1], theirs.pace[2], theirs.pace[3]], commands: mine.commands, pictures: mine.pictures }
-            : { ...theirs };
-        // TRX's own links out of a move that became longer or shorter open at the same part of it.
-        const scale = (frame: number) => {
-            if (!taken.has(i)) return frame;
-            return frame >= theirs.last ? frame - theirs.last + mine.last : Math.round((frame * mine.last) / theirs.last);
+        const nextOf = (set: readonly Move[]) => {
+            const { next, nextFrame } = set[i]!;
+            return { next, nextFrame: next < 0 ? nextFrame : samePart(nextFrame, set[next]!, version(next)) };
         };
+        const changesOf = (change: Change) => ({ goal: change.goal, ranges: change.ranges.map((one) => range(trx, i, one)) });
+        if (!mayTake(i)) return { ...theirs, ...nextOf(trx), changes: theirs.changes.map(changesOf) };
+        const mine = own[i]!;
         const linked = (link: number) => link >= 0 && link < count;
-        move.changes = theirs.changes.map((change) => {
-            const mineToo = mine.changes.find((other) => other.goal === change.goal);
-            const keep = !mineToo || TRX_LINKS[game]!.has(`${i}:${change.goal}`) || !mineToo.ranges.every((range) => linked(range.move));
-            if (!keep && !sameRanges(mineToo.ranges, change.ranges)) return mineToo;
-            if (!keep) return change;
-            return { goal: change.goal, ranges: change.ranges.map((range) => ({ ...range, from: range.from <= 0 ? range.from : scale(range.from), to: scale(range.to) })) };
-        });
-        if (linked(mine.next) && (mine.next !== theirs.next || mine.nextFrame !== theirs.nextFrame)) {
-            move.next = mine.next;
-            move.nextFrame = mine.nextFrame;
-        }
-        return move;
+        return {
+            ...theirs,
+            ...(taken.has(i) ? { rate: mine.rate, last: mine.last, pace: [mine.pace[0], mine.pace[1], theirs.pace[2], theirs.pace[3]], commands: mine.commands, pictures: mine.pictures } : {}),
+            ...nextOf(linked(mine.next) && (mine.next !== theirs.next || mine.nextFrame !== theirs.nextFrame) ? own : trx),
+            changes: theirs.changes.map((change) => {
+                const mineToo = mine.changes.find((other) => other.goal === change.goal);
+                const keep = !mineToo || TRX_LINKS[game]!.has(`${i}:${change.goal}`) || !mineToo.ranges.every((one) => linked(one.move)) || sameRanges(mineToo.ranges, change.ranges);
+                return keep ? changesOf(change) : { goal: change.goal, ranges: mineToo.ranges.map((one) => range(own, i, one)) };
+            }),
+        } as Move;
     });
     return { moves, taken: [...taken] };
+}
+
+/** Moves TRX adds for things only The Last Revelation has, such as ropes and poles: no level of the original II or III comes to them. */
+const usable = (move: number) => move < 358 || move >= 467;
+
+/** Ways from move to move that TRX's program takes by itself, not by the animations: from reaching to swinging, and from standing to letting herself down. */
+const PROGRAM_WAYS: Record<number, [number, number][]> = {
+    2: [[95, 96], [95, 150], [95, 305], [11, 220], [103, 220]],
+    3: [[95, 96], [95, 150], [95, 330], [11, 315], [103, 315]],
+};
+
+/** How far apart two pictures are: the angle over all joints in degrees, and the height. */
+type Apart = { angle: number; height: number };
+
+const turned = new WeakMap<Int16Array, Matrix[]>();
+
+function apart(a: Int16Array, b: Int16Array): Apart {
+    const [one, other] = [a, b].map((picture) => {
+        const known = turned.get(picture) ?? joints(picture);
+        turned.set(picture, known);
+        return known;
+    }) as [Matrix[], Matrix[]];
+    return { angle: one.reduce((sum, turn, joint) => sum + between(turn, other[joint]!), 0) / JOINTS, height: Math.abs(a[7]! - b[7]!) };
+}
+
+const pictureAt = (move: Move, frame: number) => move.pictures[Math.min(move.pictures.length - 1, Math.max(0, Math.round(frame / move.rate)))]!;
+
+/** The ways out of a move in a set, by name. */
+function waysOf(game: 2 | 3, set: readonly Move[], i: number): Map<string, Range> {
+    const { changes, next, nextFrame, last } = set[i]!;
+    const ways = new Map<string, Range>([[`next:${next}`, { from: last, to: last, move: next, frame: nextFrame }]]);
+    for (const { goal, ranges } of changes) ranges.forEach((range, j) => ways.set(`${goal}.${j}:${range.move}`, range));
+    for (const [from, to] of PROGRAM_WAYS[game]!) if (from === i) ways.set(`program:${to}`, { from: 0, to: last, move: to, frame: 0 });
+    return ways;
+}
+
+/**
+ * How much worse Lara jumps from pose to pose where a move meets others in a
+ * set than on the same ways in TRX's set or in the builder's, by the other move.
+ */
+function jolts(game: 2 | 3, own: readonly Move[], trx: readonly Move[], moves: readonly Move[], meets: readonly number[], move: number): Map<number, number> {
+    const worst = new Map<number, number>();
+    for (const i of [move, ...meets]) {
+        if (!usable(i)) continue;
+        const before = [trx, own].filter((set) => set[i]).map((set) => ({ set, ways: waysOf(game, set, i) }));
+        for (const [name, way] of waysOf(game, moves, i)) {
+            if (way.move < 0 || !usable(way.move) || (i !== move && way.move !== move)) continue;
+            const jump = (set: readonly Move[], { from, to, move: end, frame }: Range, part: number) => {
+                const first = Math.max(0, from);
+                return apart(pictureAt(set[i]!, first + (Math.max(first, Math.min(to, set[i]!.last)) - first) * part), pictureAt(set[end]!, frame));
+            };
+            for (const part of [0, 1 / 3, 2 / 3, 1]) {
+                const now = jump(moves, way, part);
+                const worse = before.flatMap(({ set, ways }) => {
+                    const same = ways.get(name);
+                    if (!same || !set[same.move]) return [];
+                    const { angle, height } = jump(set, same, part);
+                    return [Math.max(0, now.angle - angle - 8) + Math.max(0, now.height - height - 40) / 5];
+                });
+                if (worse.length === 0) continue;
+                const other = i === move ? way.move : i;
+                worst.set(other, Math.max(worst.get(other) ?? 0, Math.min(...worse)));
+            }
+        }
+    }
+    return worst;
+}
+
+/**
+ * A builder's whole set in TRX's. All of it comes in but the moves that would
+ * do harm: those a tool had cut down to a picture, those that shift Lara by
+ * another distance than the program expects, and those that do not join TRX's
+ * own moves around them. These stay TRX's.
+ *
+ * Moves that lead into each other stay or go together, so the last rule is one
+ * question for all of them: a cut through the moves, the builder's on one side
+ * and TRX's on the other, that costs the least. It costs what is lost by every
+ * move left out, and how far Lara jumps between moves on different sides.
+ */
+export function mergeSet(game: 2 | 3, own: readonly Move[], trx: readonly Move[]): { moves: Move[]; taken: number[] } {
+    const changed = mergeMoves(game, own, trx).taken;
+    const harmless = changed.filter((move) => {
+        const [mine, theirs] = [own[move]!, trx[move]!];
+        const [ours, others] = [shifts(mine), shifts(theirs)];
+        const near = ours.length === others.length && ours.every((shift, i) => shift[0] === others[i]![0] && shift.every((value, j) => Math.abs(value - others[i]![j]!) <= 10));
+        return near && (mine.last >= 2 || theirs.last < 4);
+    });
+    const only = (wanted: readonly number[]) => mergeMoves(game, own, trx, (move) => wanted.includes(move)).moves;
+
+    const original = own.slice(0, ORIGINAL_MOVES[game]!);
+    const meets = new Map(harmless.map((move) => [move, new Set<number>()]));
+    for (const set of [trx, original]) set.forEach((_, i) => waysOf(game, set, i).forEach((way) => way.move !== i && meets.get(way.move)?.add(i)));
+
+    const [BUILDER, TRX] = [-1, -2];
+    const room = new Map([BUILDER, TRX, ...harmless].map((node) => [node, new Map<number, number>()]));
+    const widen = (from: number, to: number, by: number) => room.get(from)!.set(to, (room.get(from)!.get(to) ?? 0) + by);
+    const whole = only(harmless);
+    for (const move of harmless) {
+        const parts = [0, 0.25, 0.5, 0.75, 1].map((part) => apart(pictureAt(own[move]!, own[move]!.last * part), pictureAt(trx[move]!, trx[move]!.last * part)).angle);
+        widen(BUILDER, move, 5 + parts.reduce((sum, angle) => sum + angle, 0) / parts.length);
+        const near = [...meets.get(move)!];
+        for (const [other, jolt] of jolts(game, original, trx, only([move]), near, move)) widen(move, room.has(other) && other !== move ? other : TRX, jolt);
+        for (const [other, jolt] of jolts(game, original, trx, whole, near, move)) if (room.has(other) && other !== move) widen(move, TRX, jolt / 2);
+    }
+
+    // The cheapest cut is where the most that can flow from one side to the other fills every way.
+    for (;;) {
+        const back = new Map<number, number>([[BUILDER, BUILDER]]);
+        for (const node of back.keys()) for (const [to, left] of room.get(node)!) if (left > 1e-6 && !back.has(to)) back.set(to, node);
+        if (!back.has(TRX)) return mergeMoves(game, own, trx, (move) => back.has(move) || !changed.includes(move));
+        const path: [number, number][] = [];
+        for (let node = TRX; node !== BUILDER; node = back.get(node)!) path.push([back.get(node)!, node]);
+        const flow = Math.min(...path.map(([from, to]) => room.get(from)!.get(to)!));
+        for (const [from, to] of path) {
+            widen(from, to, -flow);
+            widen(to, from, flow);
+        }
+    }
 }
 
 /** The moves Lara makes on her own, from standing still to standing still or to her end: nothing else has to join them. */
@@ -571,9 +706,9 @@ export async function keepLaraMoves(files: MappedFile[], modDir: string, gameVer
         if ([...MOVES_APART].every((move) => originals.has(`${move}:${movePrint(level.moves[move]!)}`))) continue;
         const trx = await trxMoves(level.game);
         if (!trx) return [];
-        // Where the builder changed how she runs, jumps or climbs too, the moves belong together: TRX's stay.
-        if (mergeMoves(level.game, level.moves, trx.moves).taken.some((move) => !MOVES_APART.has(move) && !UNSEEN.has(move))) continue;
-        const { moves, taken } = mergeMoves(level.game, level.moves, trx.moves, (move) => MOVES_APART.has(move));
+        // Where the builder changed how she runs, jumps or climbs too, the moves belong together.
+        const whole = mergeMoves(level.game, level.moves, trx.moves).taken.some((move) => !MOVES_APART.has(move) && !UNSEEN.has(move));
+        const { moves, taken } = whole ? mergeSet(level.game, level.moves, trx.moves) : mergeMoves(level.game, level.moves, trx.moves, (move) => MOVES_APART.has(move));
         if (taken.length === 0) continue;
         // Levels that bring the same moves, and join them the same way, share one file.
         const key = JSON.stringify([taken.map((move) => [move, movePrint(moves[move]!)]), moves.map((move) => [move.next, move.nextFrame, move.changes])]);
