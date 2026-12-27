@@ -268,7 +268,7 @@ const DROPPED_EVENTS = new Set(['start_game', 'stop_game', 'start_cine', 'stop_c
     'set_cutscene_pos', 'set_cutscene_angle', 'set_secret_count', 'fix_pyramid_secret']);
 /** Events TRX 1.0 has no counterpart for, which a level then plays without. */
 const LOST_EVENTS = new Set(['flip_map', 'mesh_swap']);
-/** Injections Lara needs since TRX 1.0, where her levels do not bring her shotgun and extra animations. */
+/** Injections Lara needs since TRX 1.0, where her levels do not bring her shotgun and special moves. */
 const LARA_INJECTIONS: Record<number, string[]> = { 1: ['lara_guns.bin', 'lara_extra.bin'], 2: ['lara_extra.bin'] };
 /** Injections TR1X 4.6 merged into another one, which TRX's own carries: lara_jumping.bin into lara_animations.bin. */
 const MERGED_INJECTIONS: Record<number, [string, string][]> = { 1: [['lara_jumping.bin', 'lara_animations.bin']] };
@@ -1006,7 +1006,11 @@ async function moveTRXGame(
     walk(out);
     const laraInjections = LARA_INJECTIONS[gameVersion] ?? [];
     const own = Array.isArray(out.injections) ? out.injections as string[] : [];
-    out.injections = [...own, ...laraInjections.filter((name) => !own.includes(name))];
+    // A game that brings one of these files and does not name it left it out
+    // on purpose: its levels have special moves of their own, which the file
+    // would replace (3986 starts its last level with one).
+    const leftOut = (name: string) => byPath.has(prefix + 'injections/' + name);
+    out.injections = [...own, ...laraInjections.filter((name) => !own.includes(name) && !leftOut(name))];
 
     const levels: AnyObj[] = Array.isArray(out.levels) ? out.levels : [];
     const cutscenes: AnyObj[] = Array.isArray(out.cutscenes) ? out.cutscenes : [];
