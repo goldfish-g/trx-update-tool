@@ -6,7 +6,8 @@
 //
 // - Tomb Raider III: config.txt, with the brightness (GAMMA).
 // - Tomb Raider II with TR2Main: TR2Main.json, with the colour of the water,
-//   a picture while a level loads, and the levels Lara walks barefoot.
+//   a picture while a level loads, the levels Lara walks barefoot, and what
+//   she starts with.
 // - Tomb Raider I for ATI cards with GLRage: patches/tombati.ini, or
 //   glrage.ini in its older builds, with the colour of the water, how far one
 //   sees, and the field of view.
@@ -121,24 +122,19 @@ const PICTURES = ['.png', '.jpg', '.jpeg', '.pcx'];
 
 type LevelSettings = { water: string; picture: string | null; barefoot: boolean };
 
-/** What the original program gives Lara at a new game, by its name in TR2Main.json, and how much of it one item holds. */
-const STARTING_ITEMS: Record<string, [name: string, holds: number]> = {
-    shotgun_item: ['shotgun_at_start', 1],
-    shotgun_ammo_item: ['shotgun_ammo_at_start', 12],
-    small_medipack_item: ['smallmedikit_at_start', 1],
-    large_medipack_item: ['bigmedikit_at_start', 1],
-    flare_item: ['flares_at_start', 1],
+/** What the original program gives Lara at a new game besides the shotgun, by its name in TR2Main.json. */
+const STARTING_ITEMS: Record<string, string> = {
+    small_medipack_item: 'smallmedikit_at_start',
+    large_medipack_item: 'bigmedikit_at_start',
+    flare_item: 'flares_at_start',
 };
 
-/**
- * What TR2Main.json says of a level, or null where the game has none that
- * counts. The builds of TR2Main before 0.9 know the file, but heed it only
- * once something in the registry says so. They have no picture of a
- * controller's buttons yet, which tells them apart. One build lets the file say
- * what Lara starts with too.
- */
-function tr2MainSettings(upload: readonly MappedFile[]): { of: (level: string) => LevelSettings; start: AnyObj | null } | null {
-    const [file] = filesRead(upload, 'tr2main.json', (program) => fileName(program.path) === 'tr2main.dll' && names(program, 'BUTTONS.JSON'));
+/** The shots in a box of shells, and in a shotgun one is given. */
+const SHOTS = 2;
+
+/** TR2Main.json beside a TR2Main.dll that knows a word, or null where there is none or it is broken. */
+function tr2MainFile(upload: readonly MappedFile[], word: string): { doc: AnyObj; usual: AnyObj } | null {
+    const [file] = filesRead(upload, 'tr2main.json', (program) => fileName(program.path) === 'tr2main.dll' && names(program, word));
     if (!file) return null;
     let doc: unknown;
     try {
@@ -147,11 +143,22 @@ function tr2MainSettings(upload: readonly MappedFile[]): { of: (level: string) =
     } catch {
         return null;
     }
-    if (!isObject(doc)) return null;
-    const usual = isObject(doc.default) ? doc.default : {};
+    return isObject(doc) ? { doc, usual: isObject(doc.default) ? doc.default : {} } : null;
+}
+
+/**
+ * What TR2Main.json says of a level, or null where the game has none that
+ * counts. The builds of TR2Main before 0.9 know the file, but heed it only
+ * once something in the registry says so. They have no picture of a
+ * controller's buttons yet, which tells them apart.
+ */
+function tr2MainSettings(upload: readonly MappedFile[]): ((level: string) => LevelSettings) | null {
+    const file = tr2MainFile(upload, 'BUTTONS.JSON');
+    if (!file) return null;
+    const { doc, usual } = file;
     const levels = (Array.isArray(doc.levels) ? doc.levels : []).filter(isObject);
     const isColor = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{6}$/i.test(value);
-    const of = (level: string): LevelSettings => {
+    return (level) => {
         const own = levels.find((entry) => String(entry.filename).toLowerCase() === level) ?? {};
         const water = [own.watercolor, usual.watercolor].find(isColor);
         const picture = [own.picture, usual.picture].find((name) => typeof name === 'string' && name !== '');
@@ -161,24 +168,39 @@ function tr2MainSettings(upload: readonly MappedFile[]): { of: (level: string) =
             barefoot: (typeof own.barefoot === 'boolean' ? own.barefoot : usual.barefoot) === true,
         };
     };
-    const heedsStart = upload.some((program) => fileName(program.path) === 'tr2main.dll' && names(program, STARTING_ITEMS.flare_item[0]));
-    return { of, start: heedsStart ? usual : null };
+}
+
+/**
+ * What TR2Main.json says of the things Lara starts with, by name, or null where
+ * the build beside it does not ask. Those that ask do so without a word in the
+ * registry, and some of them write the names without the underscores.
+ */
+function startSettings(upload: readonly MappedFile[]): ((name: string) => unknown) | null {
+    for (const spelled of [(name: string) => name, (name: string) => name.replace(/_/g, '')]) {
+        const file = tr2MainFile(upload, spelled('flares_at_start'));
+        if (file) return (name) => file.usual[spelled(name)];
+    }
+    return null;
 }
 
 /**
  * Puts the builder's own starting items in place of the original program's,
  * which are the last four before the game starts (gameflow.ts).
  */
-function giveOwnItems(sequence: AnyObj[], start: AnyObj): boolean {
+function giveOwnItems(sequence: AnyObj[], start: (name: string) => unknown): boolean {
     const at = sequence.findIndex((event) => event.object_id === 'flare_item' && event.quantity === 2) - 3;
     if (at < 0) return false;
-    const items = sequence.slice(at, at + 4).flatMap((event) => {
-        const [name, holds] = STARTING_ITEMS[event.object_id] ?? [];
-        if (name === undefined || !(name in start)) return [event];
-        const quantity = Math.floor(Number(start[name]) / holds!);
-        return quantity > 0 ? [{ ...event, quantity }] : [];
+    const [shotgun, ...others] = sequence.slice(at, at + 4);
+    // The shotgun, or only its shells where the flow takes the weapons.
+    const gun = shotgun.object_id === 'shotgun_item' && start('shotgun_at_start') !== false ? [shotgun] : [];
+    const boxes = Math.floor(Number(start('shotgun_ammo_at_start') ?? SHOTS) / SHOTS) - gun.length;
+    const shells = boxes > 0 ? [{ ...shotgun, object_id: 'shotgun_ammo_item', quantity: boxes }] : [];
+    const items = others.flatMap((event) => {
+        const says = start(STARTING_ITEMS[event.object_id]);
+        const quantity = Math.floor(Number(says));
+        return says === undefined ? [event] : quantity > 0 ? [{ ...event, quantity }] : [];
     });
-    sequence.splice(at, 4, ...items);
+    sequence.splice(at, 4, ...gun, ...shells, ...items);
     return true;
 }
 
@@ -194,10 +216,10 @@ function pictureFile(files: readonly MappedFile[], upload: readonly MappedFile[]
 
 /** Gives a Tomb Raider II game what its TR2Main.json says. Returns what changed. */
 function keepTR2Main(files: MappedFile[], modDir: string, upload: readonly MappedFile[]): string[] {
-    const settings = tr2MainSettings(upload);
+    const settings = tr2MainSettings(upload), start = startSettings(upload);
     const flowFile = files.find((file) => file.path === `games/${modDir}/gameflow.json5`);
-    if (!settings || !flowFile) return [];
-    const says = settings.of;
+    if ((!settings && !start) || !flowFile) return [];
+    const says = settings ?? ((): LevelSettings => ({ water: USUAL_WATER, picture: null, barefoot: false }));
     const flow = parseJSON5(new TextDecoder().decode(flowFile.data)) as AnyObj;
     const entries = (table: unknown): AnyObj[] => (Array.isArray(table) ? table : []).filter((entry) => isObject(entry) && typeof entry.path === 'string');
     const levels = entries(flow.levels).map((entry) => ({ entry, ...says(stem(fileName(entry.path))) }));
@@ -231,7 +253,7 @@ function keepTR2Main(files: MappedFile[], modDir: string, upload: readonly Mappe
         changed.push('a picture while a level loads');
     }
     const first = levels.find(({ entry }) => entry.type !== 'gym')?.entry;
-    const given = settings.start !== null && Array.isArray(first?.sequence) && giveOwnItems(first.sequence, settings.start);
+    const given = start !== null && Array.isArray(first?.sequence) && giveOwnItems(first.sequence, start);
     if (given) changed.push('what Lara starts with');
     if (others.length + pictures > 0 || given) flowFile.data = encoder.encode(JSON.stringify(flow, null, 4));
     if (walkBarefoot(files, modDir, upload, levels.filter(({ barefoot }) => barefoot).map(({ entry }) => fileName(entry.path)))) {
