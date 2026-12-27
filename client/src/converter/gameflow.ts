@@ -106,35 +106,30 @@ function startingItems(sequence: AnyObj[], number: number, gameVersion: number):
  * The number each level is played as, which is its own as a rule. Some builders put
  * a level in the list twice and have "New Game" go to the later number, which then
  * is what the first of the two is played as too. Where "New Game" does not come to
- * every file of the archive, or only behind a missing one, nothing changes.
+ * every file of the archive, or only behind a missing one, or where another level
+ * follows the second copies, nothing changes.
  */
 function playedNumbers(files: string[], newGame: number[], there: (file: string) => boolean): number[] {
     const own = files.map((_, i) => i);
     const missing = newGame.findIndex((i) => !there(files[i]));
     const played = missing < 0 ? newGame : newGame.slice(0, missing);
     if (files.slice(1).some((file) => there(file) && !played.some((i) => files[i] === file))) return own;
-    return own.map((i) => i === 0 || played.includes(i) ? i : played.find((number) => number > i && files[number] === files[i]) ?? i);
+    const numbers = own.map((i) => i === 0 || played.includes(i) ? i : played.find((number) => number > i && files[number] === files[i]) ?? i);
+    const brought = numbers.filter((_, i) => there(files[i]));
+    const isCopy = brought.map((number, i) => brought.indexOf(number) < i);
+    return isCopy.includes(true) && isCopy.slice(isCopy.indexOf(true)).includes(false) ? own : numbers;
 }
 
 /**
- * Keeps the second copy of a level out of the game, but not out of the list:
- * a save knows its level by the place there, and one made in the copy, when it
- * was played, loads and leads on as before. What Lara gets on her way in she has
- * from the first.
+ * Ends the game before the second copies of its levels, which stay in the list as
+ * they are: a save knows its level by the place there, and one made in a copy, when
+ * it was played, loads and leads on as before.
  */
-function passCopies(levels: AnyObj[], copies: AnyObj[]): void {
-    for (const copy of copies) {
-        copy.sequence = copy.sequence.filter((event: AnyObj) => !/^(give_item|remove_\w+)$/.test(event.type));
-        // On the way in this goes on to the next level at once. In a level that
-        // is loaded or begun again it does nothing.
-        if (levels.slice(levels.indexOf(copy)).some((level) => !copies.includes(level))) copy.sequence.unshift({ type: 'level_complete' });
-    }
-    // With nothing but copies behind it, the last level is the end.
+function endBeforeCopies(levels: AnyObj[], copies: AnyObj[]): void {
+    if (copies.length === 0) return;
     const last = levels.filter((level) => !copies.includes(level)).pop();
-    if (last?.sequence?.length && copies.includes(levels[levels.length - 1])) {
-        const events: AnyObj[] = last.sequence.slice();
-        if (events.pop()?.type === 'level_complete') last.sequence = [...events, { type: 'exit_to_title' }];
-    }
+    const events: AnyObj[] = (last?.sequence ?? []).slice();
+    if (last && events.pop()?.type === 'level_complete') last.sequence = [...events, { type: 'exit_to_title' }];
 }
 
 /**
@@ -512,7 +507,7 @@ async function buildGameflow(
                 // The original engines gave Lara her pistols back on the
                 // level after one that took her weapons; TRX's own game
                 // flows say so for the Diving Area and Area 51.
-                const levelList: AnyObj[] = gameflow.levels.filter((level: AnyObj) => !copies.includes(level));
+                const levelList: AnyObj[] = gameflow.levels;
                 for (let i = 1; i < levelList.length; i++) {
                     const before: AnyObj[] = levelList[i - 1].sequence || [];
                     if (!before.some((e) => e.type === 'remove_weapons')) continue;
@@ -524,7 +519,7 @@ async function buildGameflow(
                     else seq.unshift(pistols);
                     levelList[i].sequence = seq;
                 }
-                passCopies(gameflow.levels, copies);
+                endBeforeCopies(gameflow.levels, copies);
 
                 gameflow.engine = gameVersion;
                 gameflow.extends = extendsBase;
