@@ -10,8 +10,14 @@
 // game does not reach, so the converter keeps them beside the game as
 // games/<mod>/starting_settings.json5 (plain JSON, as TRX writes its file),
 // for whoever plays it to lay them over the player's settings. What belongs
-// to the builder's machine and person stays out: the window, the controls,
-// the language, records, and the outfit they last tried on.
+// to the builder's machine and person stays out: the window, the shape of the
+// picture, the controls, the language, records, and the outfit they last tried
+// on.
+//
+// The shape of the picture and vertical sync used to go along, so there are
+// players whose settings still have the builder's. What the builder had there
+// stands in games/<mod>/device_settings.json5, for whoever plays the game to
+// take it back from them.
 //
 // Builders also make presets of their own, the sets of settings a player
 // applies at once from the settings menu (cfg/presets/*.json5): True PS1, say.
@@ -28,6 +34,10 @@ import type { MappedFile } from './types.ts';
 type AnyObj = Record<string, any>;
 
 export const STARTING_SETTINGS = 'starting_settings.json5';
+export const DEVICE_SETTINGS = 'device_settings.json5';
+
+/** Settings that have to fit the player's screen, and what TRX starts with there. */
+const DEVICE: Record<string, unknown> = { aspect_mode: 'any', enable_vsync: true };
 
 /** Settings of the builder's machine and person, not of the game. */
 const PERSONAL = new Set([
@@ -55,40 +65,55 @@ function candidates(gameVersion: number): string[] {
     return gameVersion === 1 ? ['tr1x.json5', 'tomb1main.json5'] : [`tr${gameVersion}x.json5`];
 }
 
+function parseSettings(text: string): AnyObj | null {
+    try {
+        const settings: unknown = parseJSON5(text);
+        return typeof settings === 'object' && settings !== null && !Array.isArray(settings) ? settings : null;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * The settings a game's players start from, out of the settings file its
  * archive carried (kept at _meta/settings/), or null where it carried none.
  */
 export function startingSettings(text: string): AnyObj | null {
-    let settings: unknown;
-    try {
-        settings = parseJSON5(text);
-    } catch {
-        return null;
-    }
-    if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) return null;
+    const settings = parseSettings(text);
+    if (settings === null) return null;
     const kept: AnyObj = {};
     for (const [key, value] of Object.entries(settings)) {
-        if (PERSONAL.has(key) || PERSONAL_PATTERN.test(key)) continue;
+        if (PERSONAL.has(key) || PERSONAL_PATTERN.test(key) || key in DEVICE) continue;
         kept[key] = value;
     }
     renameSettingKeys(kept);
     return Object.keys(kept).length > 0 ? kept : null;
 }
 
-/** Writes games/<mod>/starting_settings.json5 from the settings file the archive carried. */
+/** What the builder had set for their own screen, where TRX starts with something else, or null. */
+function deviceSettings(text: string): AnyObj | null {
+    const settings = parseSettings(text) ?? {};
+    const own = Object.entries(DEVICE).filter(([key, usual]) => key in settings && settings[key] !== usual);
+    return own.length > 0 ? Object.fromEntries(own.map(([key]) => [key, settings[key]])) : null;
+}
+
+/** Writes games/<mod>/starting_settings.json5, and device_settings.json5, from the settings file the archive carried. */
 export function keepStartingSettings(files: MappedFile[], modDir: string, gameVersion: number): string[] {
     const prefix = `games/${modDir}/`;
     for (const name of candidates(gameVersion)) {
         const file = files.find((f) => f.path === `${prefix}_meta/settings/${name}`);
         if (!file) continue;
-        const settings = startingSettings(new TextDecoder().decode(file.data));
+        const text = new TextDecoder().decode(file.data);
+        const settings = startingSettings(text);
         if (settings === null) return [];
-        const data = new TextEncoder().encode(JSON.stringify(settings, null, 2));
-        const existing = files.find((f) => f.path === prefix + STARTING_SETTINGS);
-        if (existing) existing.data = data;
-        else files.push({ path: prefix + STARTING_SETTINGS, data });
-        return [`Kept the settings the game came with (cfg/${DISPLAY[name] ?? name}), such as how it draws and sounds, for its players to start from, without the builder's window, controls and language.`];
+        for (const [path, value] of [[prefix + STARTING_SETTINGS, settings], [prefix + DEVICE_SETTINGS, deviceSettings(text)]] as const) {
+            if (value === null) continue;
+            const data = new TextEncoder().encode(JSON.stringify(value, null, 2));
+            const existing = files.find((f) => f.path === path);
+            if (existing) existing.data = data;
+            else files.push({ path, data });
+        }
+        return [`Kept the settings the game came with (cfg/${DISPLAY[name] ?? name}), such as how it draws and sounds, for its players to start from, without the builder's screen, controls and language.`];
     }
     return [];
 }
