@@ -20,7 +20,6 @@ import { readLevelMoves } from './laramoves.ts';
 import { readLevelObjects, type LevelObject, type LevelObjects } from './level.ts';
 import type { MappedFile } from './types.ts';
 
-const LARA = 0;
 const JOINTS = 15;
 /** The animation command that runs an effect. */
 const EFFECT = 6;
@@ -56,7 +55,12 @@ export function lookPrint(data: Uint8Array, level: LevelObjects, object: LevelOb
     return hash.toString(16).padStart(8, '0');
 }
 
-/** The effects one of Lara's moves runs, each with the object it exchanges meshes with; null where the look is not one of those above. */
+/**
+ * The effects one of Lara's moves runs, each with the object it exchanges
+ * meshes with; null where the look is not one of those above. For an object
+ * the level lacks the original takes the level's first meshes, which are
+ * Lara's own, so nothing changes hands (3857).
+ */
 function exchangesOf(data: Uint8Array): { effect: number; key: string | null }[] | null {
     const lara = readLevelMoves(data);
     const level = readLevelObjects(data);
@@ -72,9 +76,6 @@ function exchangesOf(data: Uint8Array): { effect: number; key: string | null }[]
         if (!LOOKS.has(lookPrint(data, level, object) ?? '')) return null;
         known = true;
     }
-    // For an object the level lacks the original takes the level's first
-    // meshes, which are Lara's own as a rule: that exchanges nothing.
-    if (found.some(({ key }) => key === null) && level.objects.find((object) => object.id === LARA)?.firstMesh !== 0) return null;
     return known ? found : null;
 }
 
