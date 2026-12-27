@@ -519,10 +519,12 @@ export function mergeMoves(game: 2 | 3, own: readonly Move[], trx: readonly Move
             ...theirs,
             ...(taken.has(i) ? { rate: mine.rate, last: mine.last, pace: [mine.pace[0], mine.pace[1], theirs.pace[2], theirs.pace[3]], commands: mine.commands, pictures: mine.pictures } : {}),
             ...nextOf(linked(mine.next) && (mine.next !== theirs.next || mine.nextFrame !== theirs.nextFrame) ? own : trx),
-            changes: theirs.changes.map((change) => {
-                const mineToo = mine.changes.find((other) => other.goal === change.goal);
-                const keep = !mineToo || TRX_LINKS[game]!.has(`${i}:${change.goal}`) || !mineToo.ranges.every((one) => linked(one.move)) || sameRanges(mineToo.ranges, change.ranges);
-                return keep ? changesOf(change) : { goal: change.goal, ranges: ranges(own, i, mineToo.ranges) };
+            changes: theirs.changes.flatMap((change, j) => {
+                // A move may name a goal more than once, each time with other frames.
+                const [ours, others] = [mine, theirs].map((set) => set.changes.filter((other) => other.goal === change.goal).flatMap((other) => other.ranges)) as [Range[], Range[]];
+                const keep = ours.length === 0 || TRX_LINKS[game]!.has(`${i}:${change.goal}`) || !ours.every((one) => linked(one.move)) || sameRanges(ours, others);
+                if (keep) return [changesOf(change)];
+                return theirs.changes.findIndex((other) => other.goal === change.goal) === j ? [{ goal: change.goal, ranges: ranges(own, i, ours) }] : [];
             }),
         } as Move;
     });
