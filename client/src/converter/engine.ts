@@ -25,6 +25,11 @@ function utf16(text: string): Uint8Array {
     return out;
 }
 
+/** Whether a program has a word in it, such as the name of a file it reads or of a setting it knows. */
+export function names(program: MappedFile, word: string): boolean {
+    return findBytes(program.data, new TextEncoder().encode(word)) >= 0 || findBytes(program.data, utf16(word)) >= 0;
+}
+
 /**
  * The version a Windows executable states in its version resource, such as
  * "TRX 1.11.1" or "TR1X 4.15.1", or null.

@@ -20,7 +20,7 @@
 // broken is passed over, as the programs do. What belongs to the builder's
 // machine and person stays out: volumes, keys, the screen.
 
-import { findBytes, madeForOriginal } from './engine.ts';
+import { findBytes, madeForOriginal, names } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
 import { replaceSamples } from './level.ts';
 import { addStartingSettings } from './settings.ts';
@@ -35,10 +35,6 @@ const encoder = new TextEncoder();
 const text = (file: MappedFile): string => new TextDecoder('latin1').decode(file.data);
 const lower = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
 const fileName = (path: string): string => lower(path).split('/').pop()!;
-
-const utf16 = (word: string): Uint8Array => Uint8Array.from([...word].flatMap((c) => [c.charCodeAt(0), 0]));
-const names = (program: MappedFile, word: string): boolean =>
-    findBytes(program.data, encoder.encode(word)) >= 0 || findBytes(program.data, utf16(word)) >= 0;
 
 /** The programs and libraries beside a file at `path`, below the directory the program starts in. */
 function programsFor(upload: readonly MappedFile[], file: MappedFile, path: string): MappedFile[] {

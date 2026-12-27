@@ -14,6 +14,12 @@
 // one and a half times, which bleaches bright walls and turns Lara's skin pale
 // yellow. With "low" it stops where the original does.
 //
+// Many games come with TR2Main in the original program's place. From 0.8.2 on
+// it has the same three steps (LightingMode in the registry) and starts with
+// the middle one, as TRX does, so its games start with "medium". The builds
+// before light like the original. A file for the registry that asks for
+// another step does nothing until the player opens it, so it does not count.
+//
 // Many a builder had found flat dark in TRX and raised the game's brightness to
 // make up for it, and now the two add up: a snow level set to 200% comes out all
 // but white.
@@ -26,7 +32,7 @@
 // which gives the picture they had. One left at TRX's own value says nothing
 // about the look, and the game goes with whatever TRX lights by now.
 
-import { madeForOriginal } from './engine.ts';
+import { madeForOriginal, names } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
 import { STARTING_SETTINGS } from './settings.ts';
 import type { MappedFile } from './types.ts';
@@ -47,6 +53,15 @@ const PC_LIGHT: Record<number, { key: string; value: string; note: string }> = {
     2: { key: 'lighting_contrast', value: 'low', note: 'Starts with the lighting contrast of the original program (low), which its players may change. TRX lights up to one and a half times as bright.' },
     3: { key: 'lighting_curve', value: 'flat', note: 'Starts with the lighting of the original PC program (flat), which its players may change. TRX starts with the PlayStation\'s, twice as bright.' },
 };
+
+/**
+ * The same for a game with a TR2Main that knows more than the original
+ * program. It is what TRX starts with, but said all the same: games converted
+ * before this was known started with "low", and only a value takes its place.
+ */
+const TR2MAIN_LIGHT = { key: 'lighting_contrast', value: 'medium', note: 'Starts with the lighting contrast of TR2Main, which the game came with (medium), and which its players may change.' };
+
+const hasTR2MainLight = (upload: readonly MappedFile[]): boolean => upload.some((file) => /(?:^|[\\/])tr2main\.dll$/i.test(file.path) && names(file, 'LightingMode'));
 
 /** What TRX starts with (config/map.def). */
 const DEFAULTS = { game_brightness: 1.0, gamma: 2.5 };
@@ -86,7 +101,7 @@ function changesBrightness(settings: AnyObj): boolean {
  * settings. Returns the note about it.
  */
 export function keepLighting(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[], release: number | null): string[] {
-    const light = madeForOriginal(upload) ? PC_LIGHT[gameVersion] : undefined;
+    const light = !madeForOriginal(upload) ? undefined : gameVersion === 2 && hasTR2MainLight(upload) ? TR2MAIN_LIGHT : PC_LIGHT[gameVersion];
     if (!light && !(gameVersion === 3 && predatesLightingModels(upload, release))) return [];
     const read = (name: string): [MappedFile, AnyObj] | null => {
         const file = files.find((f) => f.path === `games/${modDir}/${name}`);
