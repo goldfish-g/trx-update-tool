@@ -498,16 +498,18 @@ export function mergeMoves(game: 2 | 3, own: readonly Move[], trx: readonly Move
     };
     /** Where a frame of a set's move is in the move as it is now. */
     const now = (set: readonly Move[], i: number, frame: number) => samePart(frame, set[i]!.last, set === own ? version(i).last : (version(i).last + 1) / rounds(i) - 1);
+    /** Where Lara lands in a move. Some tools send her past the end of a move of a single picture, where no key counts. */
+    const landing = (set: readonly Move[], i: number, frame: number) => (i < 0 ? frame : Math.min(now(set, i, frame), version(i).last));
     /** A set's ways to other moves, opening and landing at the same parts of the moves as they are now. */
     const ranges = (set: readonly Move[], i: number, list: readonly Range[]): Range[] =>
         Array.from({ length: set === own ? 1 : rounds(i) }, (_, round) => {
             const start = (round * (version(i).last + 1)) / rounds(i);
-            return list.map(({ from, to, move, frame }) => ({ from: start + now(set, i, from), to: start + now(set, i, to), move, frame: move < 0 ? frame : now(set, move, frame) }));
+            return list.map(({ from, to, move, frame }) => ({ from: start + now(set, i, from), to: start + now(set, i, to), move, frame: landing(set, move, frame) }));
         }).flat();
     const moves = trx.map((theirs, i): Move => {
         const nextOf = (set: readonly Move[]) => {
             const { next, nextFrame } = set[i]!;
-            return { next, nextFrame: next < 0 ? nextFrame : now(set, next, nextFrame) };
+            return { next, nextFrame: landing(set, next, nextFrame) };
         };
         const changesOf = (change: Change) => ({ goal: change.goal, ranges: ranges(trx, i, change.ranges) });
         if (!mayTake(i)) return { ...theirs, ...nextOf(trx), changes: theirs.changes.map(changesOf) };
