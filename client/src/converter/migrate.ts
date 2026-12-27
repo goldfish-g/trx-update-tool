@@ -10,6 +10,7 @@
 // its colour (colours.ts), an animation without a frame gets one (frames.ts), and
 // no sunset falls that the script does not turn on (sunset.ts).
 
+import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
 import { keepPlainColours } from './colours.ts';
 import { foldFaces } from './faces.ts';
@@ -98,6 +99,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...keepLighting(data.files, options.modDir, options.gameVersion, options.upload, guess.release));
     notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...keepWeather(data.files, options.modDir, conditions));
+    notes.push(...keepAuthorSettings(data.files, options.modDir, options.gameVersion, options.upload));
     const presets = await keepOwnPresets(data.files, options.modDir);
     notes.push(...presets.notes);
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
