@@ -64,10 +64,16 @@ export function mergeSpecialMoves(game: 2 | 3, own: readonly Move[], trx: readon
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
+/** Where the record of an object says how many meshes it brings. */
+const MESH_COUNT = 20;
+
 /** TRX's own set for a game. Large, so loaded only for a game that needs it. */
 async function trxMoves(game: 2 | 3): Promise<TrxMoves | null> {
     const { LARA_SPECIAL_MOVES: set } = game === 2 ? await import('../templates/base/lara_extra_tr2.ts') : await import('../templates/base/lara_extra_tr3.ts');
-    return readTrxMoves(Uint8Array.from(atob(set), (c) => c.charCodeAt(0)));
+    const trx = readTrxMoves(Uint8Array.from(atob(set), (c) => c.charCodeAt(0)));
+    // Lara's meshes for them have come with TRX's file. This one brings none.
+    if (trx) new DataView(trx.object.buffer, trx.object.byteOffset).setInt16(MESH_COUNT, 0, true);
+    return trx;
 }
 
 /**
