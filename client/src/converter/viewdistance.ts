@@ -12,14 +12,16 @@
 // names, but start as the original does (1 and 0.6), so the names do not tell:
 // it is the choice of light, new in 0.8.2 too, that does.
 //
-// It is a setting the game starts with, and its players may change.
-//
 // Some builders add a file for the registry, to be opened before the first
-// start ("APPLY FIRST.reg"). Most of them ask for what TR2Main starts with, or
-// for more. The Mood games (TRCustoms 3443, 3444, 3445 and 3452) want
-// darkness from 12 blocks to 32, and 3412 and 3500 the view of the original
-// program: those keep TRX's own. TR2Main brings a folder of such files as well, for
-// players to choose from, which says nothing about a builder.
+// start ("APPLY FIRST.reg"). What it asks for is what they want seen, with any
+// build of TR2Main: most ask for 20 to 120 blocks, among them ten games whose
+// older build starts with less (TRCustoms 3027, 3214 and others), and a few
+// for darkness from 80 or 120 on. The Mood games (3443, 3444, 3445 and 3452)
+// want it from 12 blocks to 32, and 3412 and 3500 the view of the original
+// program: those keep TRX's own. Files that contradict each other leave the
+// choice to the player (3009), and so does the folder that TR2Main brings.
+//
+// It is a setting the game starts with, and its players may change.
 
 import { hasNewerTR2Main, madeForOriginal } from './engine.ts';
 import { addStartingSettings } from './settings.ts';
@@ -31,26 +33,33 @@ const TR2MAIN_FADE = { start: 20, end: 120 };
 /** What TR2Main measures its distances in, in blocks. */
 const TR2MAIN_LENGTH = 20;
 
-/** The folder of registry files that comes with TR2Main. */
-const TR2MAIN_CHOICES = /(?:^|[\\/])ExtraOptions[\\/]/i;
+/** Folders whose registry files are no wish of the builder: the one that comes with TR2Main, and what takes a wish back (3280). */
+const NO_WISH = /(?:^|[\\/])(?:ExtraOptions|Undo)[\\/]/i;
 
 /** How far TRX can show (visuals.fog_end in its config/map.def). */
 const MAX_DISTANCE = 100;
 
-/** Whether the builder asks players for less than TR2Main starts with, in a registry file of their own. */
-function asksForLess(upload: readonly MappedFile[]): boolean {
+/** How far before that a level starts to darken at the latest, so that nothing ends in a hard edge. */
+const LAST_FADE = 20;
+
+/** From and to where the builder lets a level fade, in blocks, by registry files of their own; null without any, or when they differ. */
+function askedByBuilder(upload: readonly MappedFile[]): { start: number; end: number } | null {
     const asked = upload
-        .filter((file) => /\.reg$/i.test(file.path) && !TR2MAIN_CHOICES.test(file.path))
+        .filter((file) => /\.reg$/i.test(file.path) && !NO_WISH.test(file.path))
         .map((file) => new TextDecoder(file.data[0] === 0xff && file.data[1] === 0xfe ? 'utf-16le' : 'latin1').decode(file.data))
-        .flatMap((text) => /^\s*"FogEnd"\s*=\s*"([\d.]+)"/im.exec(text)?.[1] ?? [])
-        .map(Number);
-    return asked.length > 0 && Math.max(...asked) * TR2MAIN_LENGTH < TR2MAIN_FADE.end;
+        .flatMap((text) => {
+            const [start, end] = ['FogBegin', 'FogEnd'].map((name) => Number(new RegExp(`^\\s*"${name}"\\s*=\\s*"([\\d.]+)"`, 'im').exec(text)?.[1]) * TR2MAIN_LENGTH);
+            return start && end ? [{ start, end }] : [];
+        });
+    return asked.length > 0 && asked.every(({ start, end }) => start === asked[0]!.start && end === asked[0]!.end) ? asked[0]! : null;
 }
 
-/** Starts a game with the view distance of its TR2Main. Returns the note about it. */
+/** Starts a game with the view distance its builder asks for, or else that of its TR2Main. Returns the note about it. */
 export function keepViewDistance(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): string[] {
-    if (gameVersion !== 2 || !madeForOriginal(upload) || !hasNewerTR2Main(upload) || asksForLess(upload)) return [];
-    const distance = { fog_start: TR2MAIN_FADE.start, fog_end: Math.min(TR2MAIN_FADE.end, MAX_DISTANCE) };
+    if (gameVersion !== 2 || !madeForOriginal(upload)) return [];
+    const fade = askedByBuilder(upload) ?? (hasNewerTR2Main(upload) ? TR2MAIN_FADE : null);
+    if (!fade || fade.end < MAX_DISTANCE) return [];
+    const distance = { fog_start: Math.min(fade.start, MAX_DISTANCE - LAST_FADE), fog_end: MAX_DISTANCE };
     if (!addStartingSettings(files, modDir, 'visuals', distance)) return [];
-    return [`Shows the levels as far as TR2Main does, which the game came with (${distance.fog_end} blocks). Its players may change that. TRX starts with 30.`];
+    return [`Shows the levels as far as their builder let players see them (${distance.fog_end} blocks). Its players may change that. TRX starts with 30.`];
 }
