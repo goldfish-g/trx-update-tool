@@ -473,9 +473,9 @@ function sameWay(a: Move, b: Move): boolean {
 const sameRanges = (a: Range[], b: Range[]) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The frame of another version of a move that shows the same part of it. */
-function samePart(frame: number, from: Move, to: Move): number {
-    if (from.last === to.last || frame <= 0) return frame;
-    return frame >= from.last ? frame - from.last + to.last : Math.round((frame * to.last) / from.last);
+function samePart(frame: number, last: number, newLast: number): number {
+    if (last === newLast || frame <= 0) return frame;
+    return frame >= last ? Math.round(frame - last + newLast) : Math.round((frame * newLast) / last);
 }
 
 /**
@@ -490,19 +490,26 @@ export function mergeMoves(game: 2 | 3, own: readonly Move[], trx: readonly Move
         if (mayTake(i) && (!sameWay(own[i]!, trx[i]!) || !looksSame(own[i]!, trx[i]!))) taken.add(i);
     }
     const version = (i: number) => (taken.has(i) ? own[i]! : trx[i]!);
+    /** How often a loop of the builder's goes round while TRX's goes round once: a run may hold two rounds of steps. */
+    const rounds = (i: number) => {
+        if (!taken.has(i) || own[i]!.next !== i || trx[i]!.next !== i) return 1;
+        const times = (own[i]!.last + 1) / (trx[i]!.last + 1);
+        return Number.isInteger(times) ? times : 1;
+    };
+    /** Where a frame of a set's move is in the move as it is now. */
+    const now = (set: readonly Move[], i: number, frame: number) => samePart(frame, set[i]!.last, set === own ? version(i).last : (version(i).last + 1) / rounds(i) - 1);
     /** A set's ways to other moves, opening and landing at the same parts of the moves as they are now. */
-    const range = (set: readonly Move[], i: number, { from, to, move, frame }: Range): Range => ({
-        from: samePart(from, set[i]!, version(i)),
-        to: samePart(to, set[i]!, version(i)),
-        move,
-        frame: move < 0 ? frame : samePart(frame, set[move]!, version(move)),
-    });
+    const ranges = (set: readonly Move[], i: number, list: readonly Range[]): Range[] =>
+        Array.from({ length: set === own ? 1 : rounds(i) }, (_, round) => {
+            const start = (round * (version(i).last + 1)) / rounds(i);
+            return list.map(({ from, to, move, frame }) => ({ from: start + now(set, i, from), to: start + now(set, i, to), move, frame: move < 0 ? frame : now(set, move, frame) }));
+        }).flat();
     const moves = trx.map((theirs, i): Move => {
         const nextOf = (set: readonly Move[]) => {
             const { next, nextFrame } = set[i]!;
-            return { next, nextFrame: next < 0 ? nextFrame : samePart(nextFrame, set[next]!, version(next)) };
+            return { next, nextFrame: next < 0 ? nextFrame : now(set, next, nextFrame) };
         };
-        const changesOf = (change: Change) => ({ goal: change.goal, ranges: change.ranges.map((one) => range(trx, i, one)) });
+        const changesOf = (change: Change) => ({ goal: change.goal, ranges: ranges(trx, i, change.ranges) });
         if (!mayTake(i)) return { ...theirs, ...nextOf(trx), changes: theirs.changes.map(changesOf) };
         const mine = own[i]!;
         const linked = (link: number) => link >= 0 && link < count;
@@ -513,7 +520,7 @@ export function mergeMoves(game: 2 | 3, own: readonly Move[], trx: readonly Move
             changes: theirs.changes.map((change) => {
                 const mineToo = mine.changes.find((other) => other.goal === change.goal);
                 const keep = !mineToo || TRX_LINKS[game]!.has(`${i}:${change.goal}`) || !mineToo.ranges.every((one) => linked(one.move)) || sameRanges(mineToo.ranges, change.ranges);
-                return keep ? changesOf(change) : { goal: change.goal, ranges: mineToo.ranges.map((one) => range(own, i, one)) };
+                return keep ? changesOf(change) : { goal: change.goal, ranges: ranges(own, i, mineToo.ranges) };
             }),
         } as Move;
     });
@@ -589,8 +596,9 @@ function jolts(game: 2 | 3, own: readonly Move[], trx: readonly Move[], moves: r
 /**
  * A builder's whole set in TRX's. All of it comes in but the moves that would
  * do harm: those a tool had cut down to a picture, those that shift Lara by
- * another distance than the program expects, and those that do not join TRX's
- * own moves around them. These stay TRX's.
+ * another distance than the program expects, those whose place the builder
+ * used for something else, and those that do not join TRX's own moves around
+ * them. These stay TRX's.
  *
  * Moves that lead into each other stay or go together, so the last rule is one
  * question for all of them: a cut through the moves, the builder's on one side
@@ -603,7 +611,7 @@ export function mergeSet(game: 2 | 3, own: readonly Move[], trx: readonly Move[]
         const [mine, theirs] = [own[move]!, trx[move]!];
         const [ours, others] = [shifts(mine), shifts(theirs)];
         const near = ours.length === others.length && ours.every((shift, i) => shift[0] === others[i]![0] && shift.every((value, j) => Math.abs(value - others[i]![j]!) <= 10));
-        return near && (mine.last >= 2 || theirs.last < 4);
+        return near && mine.state === theirs.state && (mine.last >= 2 || theirs.last <= mine.last);
     });
     const only = (wanted: readonly number[]) => mergeMoves(game, own, trx, (move) => wanted.includes(move)).moves;
 
@@ -617,7 +625,8 @@ export function mergeSet(game: 2 | 3, own: readonly Move[], trx: readonly Move[]
     const whole = only(harmless);
     for (const move of harmless) {
         const parts = [0, 0.25, 0.5, 0.75, 1].map((part) => apart(pictureAt(own[move]!, own[move]!.last * part), pictureAt(trx[move]!, trx[move]!.last * part)).angle);
-        widen(BUILDER, move, 5 + parts.reduce((sum, angle) => sum + angle, 0) / parts.length);
+        // What goes round and round is seen for longest.
+        widen(BUILDER, move, 5 + (parts.reduce((sum, angle) => sum + angle, 0) / parts.length) * (own[move]!.next === move ? 3 : 1));
         const near = [...meets.get(move)!];
         for (const [other, jolt] of jolts(game, original, trx, only([move]), near, move)) widen(move, room.has(other) && other !== move ? other : TRX, jolt);
         for (const [other, jolt] of jolts(game, original, trx, whole, near, move)) if (room.has(other) && other !== move) widen(move, TRX, jolt / 2);
@@ -703,7 +712,7 @@ export async function keepLaraMoves(files: MappedFile[], modDir: string, gameVer
         const file = files.find((other) => other.path.toLowerCase() === path);
         const level = file ? readLevelMoves(file.data) : null;
         if (!level || level.game !== gameVersion) continue;
-        if ([...MOVES_APART].every((move) => originals.has(`${move}:${movePrint(level.moves[move]!)}`))) continue;
+        if (level.moves.slice(0, ORIGINAL_MOVES[level.game]!).every((move, i) => originals.has(`${i}:${movePrint(move)}`))) continue;
         const trx = await trxMoves(level.game);
         if (!trx) return [];
         // Where the builder changed how she runs, jumps or climbs too, the moves belong together.
