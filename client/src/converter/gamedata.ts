@@ -368,6 +368,19 @@ export function laidOutGame(entries: MappedFile[]): { root: string; dir: string 
     return best && { root: best.root, dir: best.dir };
 }
 
+/**
+ * Whether a script writes its names in letters the levels draw as others.
+ * Lara Croft Returns (TRCustoms 2081 to 2083) spells Russian that way, and
+ * brings the English names beside the program, for the player to put in place.
+ */
+function inOwnLetters(data: Uint8Array): boolean {
+    try {
+        return parseTR2Script(data, 3)?.levelTitles[0] === 'TPEHNHL';
+    } catch {
+        return false;
+    }
+}
+
 function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
     const game = laidOutGame(entries);
     const root = game?.root ?? detectRoot(entries);
@@ -383,6 +396,7 @@ function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
 
     const mapped: MappedFile[] = [];
     const depths: number[] = [];
+    const inData = new Set<number>();
     for (let i = 0; i < entries.length; i++) {
         const rawPath = entries[i].path;
         const data = entries[i].data;
@@ -407,6 +421,7 @@ function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
             // TRX looks a file up.
             const outside = shape.gameDir !== null && !lowerPath.startsWith(`games/${shape.gameDir}/`);
             depths.push(relPath.split('/').length + (outside ? 1000 : 0));
+            if (/(?:^|[\\/])datag?[\\/][^\\/]+$/i.test(rawPath)) inData.add(mapped.length - 1);
         }
     }
 
@@ -436,8 +451,12 @@ function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
             }
             return best;
         };
+        // Where two name as many, it is the one the program reads, data\tombPC.dat.
+        // Builders left the original game's beside it, or an older one of their own
+        // (TRCustoms 3337, 3460, 3508).
+        const rank = (i: number): number => depths[i] - (inData.has(i) && !inOwnLetters(mapped[i].data) ? 100 : 0);
         const scores = new Map(scripts.map((i) => [i, named(i)]));
-        nearest[scriptPath] = scripts.reduce((a, b) => (scores.get(b)! > scores.get(a)! || (scores.get(b) === scores.get(a) && depths[b] < depths[a]) ? b : a));
+        nearest[scriptPath] = scripts.reduce((a, b) => (scores.get(b)! > scores.get(a)! || (scores.get(b) === scores.get(a) && rank(b) < rank(a)) ? b : a));
     }
     const kept = mapped.filter(function(_file, i) { return nearest[mapped[i].path] === i; });
     // The engine's cfg/ copy of a data file is the game's where its own
