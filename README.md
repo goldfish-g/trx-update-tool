@@ -19,7 +19,7 @@ Upload a ZIP of your custom level data, and the converter will produce a ready-t
 - Generates `gameflow.json5` and localized `strings-*.json5` from templates
 - Translates games made for the engines before TRX (Tomb1Main, TR1X, TR2X, and Tomb2Main and Tomb3Main, the names TR2X and an abandoned TR3 project went by) into TRX packages: their game flow, strings and injections take the shape TRX 1.0 read, then go the rest of the way like any older TRX game
 - Optionally injects a `level_default` outfit so custom levels can use their embedded Lara model
-- Keeps the moves the builder of a Tomb Raider II or III level gave Lara at switches, buttons and keyholes, when she picks something up, stands or dies: TRX replaces her whole set of animations with its own, so the converter puts the builder's into a copy of it. Where the builder changed how she runs, jumps or climbs too, all of TRX's moves stay
+- Keeps the moves the builder of a Tomb Raider II or III level gave Lara: TRX replaces her whole set of animations with its own, so the converter puts the builder's into a copy of it, among the moves TRX adds. TRX's own version stays where the builder's would shift Lara by another distance or make her jump higher or lower, where a tool had cut the move down to a picture, where its place was used for something else, and where it does not join the moves around it
 - Detects multi-language audio (remastered releases) and lets you pick one
 - Reads ZIP archives whose entries 7-Zip compressed with LZMA
 - Brings levels made for an older TRX up to date with the renames in TRX's migration guide, and lists what still needs porting by hand
@@ -141,7 +141,9 @@ new release with all of TRX's tags:
   games' levels from a builder's. The script needs the files of an engine build
   and every level of the original Tomb Raider II and III. It names the moves and
   links TRX changed itself: `TRX_MOVES` and `TRX_LINKS` in `laramoves.ts` have to
-  list them all, and then it names none.
+  list them all, and then it names none. `PROGRAM_WAYS` there lists the moves TRX's
+  program goes on to by itself, and `usable` leaves out those only The Last
+  Revelation has.
 
   ```bash
   node scripts/extract-lara-moves.mjs <directory with games/<game>/injections> <directory with the levels>...
