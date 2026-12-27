@@ -421,7 +421,7 @@ function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
             // TRX looks a file up.
             const outside = shape.gameDir !== null && !lowerPath.startsWith(`games/${shape.gameDir}/`);
             depths.push(relPath.split('/').length + (outside ? 1000 : 0));
-            if (/(?:^|[\\/])datag?[\\/][^\\/]+$/i.test(rawPath)) inData|\/)data\/[^/]+$/.test(lowerPath)) inData.add(mapped.length - 1);
+            if (/(?:^|[\\/])datag?[\\/][^\\/]+$/i.test(rawPath)) inData.add(mapped.length - 1);
         }
     }
 
