@@ -26,6 +26,8 @@ export type ConversionResult = {
 export type ScriptInfo = {
     filenames: string[];
     levelTitles: string[];
+    /** What each level calls its keys, puzzle pieces and pickups, under TRX's names for them. */
+    thingNames: Record<string, string>[];
     /** The numbers of the levels "New Game" goes through, as they come. */
     newGame: number[];
     musicTracks: number[];

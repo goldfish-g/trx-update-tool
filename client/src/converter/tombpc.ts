@@ -1,4 +1,5 @@
 import { STATS_BACKGROUND } from './objects.ts';
+import { readThingName } from './oldtext.ts';
 import type { Conditions, ScriptInfo } from './types.ts';
 
 const GFE = {
@@ -119,6 +120,16 @@ const TR3_INV_KEYS: string[] = [
     'key_item_4',             // 28
 ];
 
+// The lists of names at the end of a script, each with one for every level.
+const NAMED_THINGS: string[] = [
+    'puzzle_item_1', 'puzzle_item_2', 'puzzle_item_3', 'puzzle_item_4',
+    'pickup_item_1', 'pickup_item_2',
+    'key_item_1', 'key_item_2', 'key_item_3', 'key_item_4',
+];
+
+/** How many texts of the PC program stand before those lists. */
+const NUM_PC_STRINGS = 41;
+
 interface Opcode {
     op: number;
     arg: number;
@@ -152,6 +163,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         const numTitles = view.getUint16(optStart + 68, true);
         const numFMVs = view.getUint16(optStart + 70, true);
         const numCutscenes = view.getUint16(optStart + 72, true);
+        const numDemos = view.getUint16(optStart + 74, true);
         const titleSoundId = view.getUint16(optStart + 76, true);
         const cypher = data[optStart + 120];
         if (numLevels < 2 || numLevels > 100) return null;
@@ -198,6 +210,27 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         const scriptSize = view.getUint16(scriptPos, true);
         scriptPos += 2;
         const scriptBase = scriptPos;
+
+        // Behind the sequences come the demos and the program's own texts.
+        function readThingNames(): Record<string, string>[] {
+            const names: Record<string, string>[] = filenames.map(() => ({}));
+            try {
+                const texts = scriptBase + scriptSize + numDemos * 2;
+                let pos = readBlock(texts + 2, view.getUint16(texts, true)).end;
+                pos = readBlock(pos, NUM_PC_STRINGS).end;
+                const lists = NAMED_THINGS.map(() => {
+                    const list = readBlock(pos, numLevels);
+                    pos = list.end;
+                    return list.strings;
+                });
+                if (pos > data.length) return names;
+                lists.forEach((list, thing) => list.forEach((text, level) => {
+                    const name = readThingName(text);
+                    if (name !== null) names[level][NAMED_THINGS[thing]] = name;
+                }));
+            } catch { /* a script that ends early names nothing */ }
+            return names;
+        }
 
         function readOpcodes(seqIdx: number): Opcode[] {
             const sStart = scriptBase + scriptOffsets[seqIdx];
@@ -411,6 +444,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         return {
             filenames: filenames,
             levelTitles: levelTitles,
+            thingNames: readThingNames(),
             newGame: [...playedBy.keys()],
             musicTracks: musicTracks,
             sequences: sequences,

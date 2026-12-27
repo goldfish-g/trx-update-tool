@@ -1,6 +1,7 @@
 import type { MappedFile } from './types.ts';
 import { parseJSON5 } from './json5.ts';
 import { parseTR2Script, tr2RealTrack } from './tombpc.ts';
+import { readLetters } from './oldtext.ts';
 import { readLevel, remapMusicTriggers } from './level.ts';
 import { getTemplate, getTemplateFiles, getCfgFile } from '../templates/index.ts';
 import { cfgGameflow, dressClassicGame, translateLegacy } from './legacy.ts';
@@ -455,7 +456,7 @@ async function buildGameflow(
                 // from; only the ones the archive brought can play. The
                 // first is Lara's home.
                 gameflow.levels = [];
-                const titleEntries: { title: string }[] = [];
+                const levelTexts: LevelTexts[] = [];
                 const numbers: number[] = [];
                 const copies: AnyObj[] = [];
                 const playedAs = playedNumbers(scriptInfo.filenames.map(baseName), scriptInfo.newGame,
@@ -480,9 +481,14 @@ async function buildGameflow(
                     const title =
                         (i < scriptInfo.levelTitles.length
                          && scriptInfo.levelTitles[i])
-                            ? scriptInfo.levelTitles[i]
+                            ? readLetters(scriptInfo.levelTitles[i])
                             : base.replace(/\.[^.]+$/, '');
-                    titleEntries.push({ title: title });
+                    const names = Object.entries(scriptInfo.thingNames[i] ?? {});
+                    levelTexts.push({
+                        title: title,
+                        ...(names.length > 0
+                            && { objects: Object.fromEntries(names.map(([thing, name]) => [thing, { name }])) }),
+                    });
                 }
 
                 // Lara starts the first level proper, not her home, with
@@ -531,7 +537,7 @@ async function buildGameflow(
                 const gfPath = modPrefix + 'gameflow.json5';
                 result.push({ path: gfPath, data: gfData });
 
-                const strFiles = generateStrings(modDir, templateMod, titleEntries);
+                const strFiles = generateStrings(modDir, templateMod, levelTexts);
                 result.push(...outfitFiles, ...strFiles);
 
                 // tomb2.exe played the file Music_GetRealTrack gave for the
@@ -676,10 +682,13 @@ export function addOutfitLabel(files: MappedFile[], modDir: string): void {
     file.data = new TextEncoder().encode(JSON.stringify(strings, null, 4));
 }
 
+/** What TRX's strings files hold of a level: its title and its own names for things. */
+type LevelTexts = { title: string; objects?: Record<string, { name: string }> };
+
 function generateStrings(
     modDir: string,
     templateMod: string,
-    levelTitles: { title: string }[],
+    levels: LevelTexts[],
 ): MappedFile[] {
     const files: MappedFile[] = [];
     try {
@@ -689,7 +698,7 @@ function generateStrings(
                 && entries[i].endsWith('.json5')) {
                 const tplStrText = getTemplate(templateMod, entries[i]);
                 const strObj = parseJSON5(tplStrText) as AnyObj;
-                strObj.levels = levelTitles;
+                strObj.levels = levels;
                 const strJson = JSON.stringify(strObj, null, 4);
                 const strData = new TextEncoder().encode(strJson);
                 const strPath = 'games/' + modDir + '/' + entries[i];
