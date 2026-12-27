@@ -596,7 +596,7 @@ function jolts(game: 2 | 3, own: readonly Move[], trx: readonly Move[], moves: r
 /**
  * A builder's whole set in TRX's. All of it comes in but the moves that would
  * do harm: those a tool had cut down to a picture, those that shift Lara by
- * another distance than the program expects, those whose place the builder
+ * another distance or make her jump higher or lower, those whose place the builder
  * used for something else, and those that do not join TRX's own moves around
  * them. These stay TRX's.
  *
@@ -610,7 +610,7 @@ export function mergeSet(game: 2 | 3, own: readonly Move[], trx: readonly Move[]
     const harmless = changed.filter((move) => {
         const [mine, theirs] = [own[move]!, trx[move]!];
         const [ours, others] = [shifts(mine), shifts(theirs)];
-        const near = ours.length === others.length && ours.every((shift, i) => shift[0] === others[i]![0] && shift.every((value, j) => Math.abs(value - others[i]![j]!) <= 10));
+        const near = ours.length === others.length && ours.every((shift, i) => shift.every((value, j) => (shift[0] === 1 ? Math.abs(value - others[i]![j]!) <= 10 : value === others[i]![j]!) && shift[0] === others[i]![0]));
         return near && mine.state === theirs.state && (mine.last >= 2 || theirs.last <= mine.last);
     });
     const only = (wanted: readonly number[]) => mergeMoves(game, own, trx, (move) => wanted.includes(move)).moves;
