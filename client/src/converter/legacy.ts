@@ -15,6 +15,7 @@ import { BASE_INJECTIONS } from '../templates/base/index.ts';
 import { recordedEngine, trxRelease } from './engine.ts';
 import { injectLevelDefaultOutfit, addOutfitLabel } from './gameflow.ts';
 import { parseJSON5 } from './json5.ts';
+import { startMove } from './specialmoves.ts';
 import { LEGACY_STRING_IDS } from './legacy.generated.ts';
 import { addMeshObject, boneOffset, frameRotation, meshData, placeMesh, readLevel, readLevelObjects, remapMusicTriggers, shareMeshes, type LevelObject, type LevelObjects } from './level.ts';
 import { CURRENT_RELEASE } from './lua.ts';
@@ -632,6 +633,9 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
                 case 'play_synced_audio':
                     result.push({ type: 'play_music', music_track: event.audio_id ?? event.music_track });
                     continue;
+                case 'set_lara_start_anim':
+                    event.anim = startMove(gameVersion, Number(event.anim));
+                    break;
                 case 'remove_guns':
                     event.type = 'remove_weapons';
                     break;

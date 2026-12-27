@@ -1,5 +1,6 @@
 import { STATS_BACKGROUND } from './objects.ts';
 import { readThingName } from './oldtext.ts';
+import { startMove } from './specialmoves.ts';
 import type { Conditions, ScriptInfo } from './types.ts';
 
 const GFE = {
@@ -323,7 +324,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
                     break;
 
                 case GFE.START_ANIM:
-                    target.push({ type: 'set_lara_start_anim', anim: arg });
+                    target.push({ type: 'set_lara_start_anim', anim: startMove(gameVersion, arg) });
                     break;
 
                 case GFE.ADD_TO_INV:
