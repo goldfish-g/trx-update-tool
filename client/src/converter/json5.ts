@@ -2,10 +2,13 @@
 // unquoted keys, single-quoted strings and numbers with a leading `+`. The
 // text is rewritten as JSON outside its strings, so a `//` inside a string,
 // such as a URL, is left alone.
+// The text ends at its first zero byte, as for TRX: some builders' settings
+// files have such bytes after the last bracket.
 export function parseJSON5(text: string): unknown {
     let out = '';
     let i = 0;
-    const n = text.length;
+    const zero = text.indexOf('\0');
+    const n = zero < 0 ? text.length : zero;
     while (i < n) {
         const c = text[i];
         if (c === '"' || c === "'") {
