@@ -23,6 +23,8 @@
 
 import { parseJSON5 } from './json5.ts';
 import { currentInjectionName } from './stock.ts';
+import { madeForOriginal } from './engine.ts';
+import { ORIGINAL_OBJECTS } from './plainobjects.ts';
 import { BASE_FILES, BASE_INJECTIONS } from '../templates/base/index.ts';
 import { cdTracks, readLevel, readLevelObjects, removeObjects } from './level.ts';
 import { BASE_GAME_FILES } from './basefiles.generated.ts';
@@ -484,10 +486,11 @@ export function checkHasLevels(upload: MappedFile[], mapped: MappedFile[]): void
  * Throws when a level the game plays has items of object slots TRX's
  * catalog for the game, with the game's own on top, does not have: TRX
  * refuses to load such a level ("item N names no object"). Tomb Raider III
- * levels made for the original engine meet this where they use objects TRX
- * does not have yet, which the converter cannot add.
+ * levels made for the original engine meet this where their author has given
+ * the program objects of its own, with code only that program has (TRCustoms
+ * 3722). They follow the original's, where TRX has other objects by now.
  */
-export function checkPlayable(files: MappedFile[], modDir: string, gameVersion: number): void {
+export function checkPlayable(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): void {
     const prefix = `games/${modDir}/`;
     const flowFile = files.find((f) => f.path === prefix + 'gameflow.json5');
     if (!flowFile) return;
@@ -505,6 +508,7 @@ export function checkPlayable(files: MappedFile[], modDir: string, gameVersion: 
             if (match) catalog.add(Number(match[1]));
         }
     }
+    if (gameVersion === 3 && madeForOriginal(upload)) for (const slot of catalog) if (slot >= ORIGINAL_OBJECTS) catalog.delete(slot);
     const played = [...(Array.isArray(flow.levels) ? flow.levels : []), ...(Array.isArray(flow.cutscenes) ? flow.cutscenes : [])]
         .filter((entry: unknown) => isObject(entry) && entry.type !== 'dummy' && entry.type !== 'current' && typeof entry.path === 'string')
         .map((entry: AnyObj) => entry.path as string);
