@@ -1523,6 +1523,42 @@ export function shortenSoundTable(data: Uint8Array): Uint8Array | null {
     return out.slice(0, out.length - (sounds - SOUNDS) * 2);
 }
 
+/**
+ * A Tomb Raider II level that plays other samples of main.sfx, as `other` says
+ * of each, or null where it stays the same or cannot be read.
+ */
+export function replaceSamples(data: Uint8Array, other: (sample: number) => number): Uint8Array | null {
+    const level = readLevelObjects(data);
+    if (level === null || level.gameVersion !== 2) return null;
+    try {
+        const r = new Reader(data);
+        r.at = level.objectsEnd;
+        r.arr32(32); // static objects
+        r.arr32(20); // textures
+        skipToTextures(r);
+        r.arr32(24); // items
+        r.skip(8192); // light map
+        r.arr16(16); // cinematic frames
+        r.arr16(1); // demo data
+        r.skip(SOUNDS * 2);
+        r.arr32(8); // sound details
+        const samples = records(r, 4);
+        const out = data.slice();
+        const view = new DataView(out.buffer);
+        let changed = false;
+        for (let i = 0; i < samples.count; i++) {
+            const at = samples.at + i * 4;
+            const sample = view.getUint32(at, true);
+            if (other(sample) === sample) continue;
+            view.setUint32(at, other(sample), true);
+            changed = true;
+        }
+        return changed ? out : null;
+    } catch {
+        return null;
+    }
+}
+
 /** A lamp of a Tomb Raider III room, or its sun, whose light has no place. */
 export type RoomLight = { sun: boolean; x: number; y: number; z: number; color: [number, number, number]; intensity: number; falloff: number };
 
