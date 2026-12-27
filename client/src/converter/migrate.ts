@@ -28,6 +28,7 @@ import { LEGACY_MARKER } from './legacy.ts';
 import { splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
 import { keepObjectLight } from './objectlight.ts';
+import { namePlainObjects } from './plainobjects.ts';
 import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
@@ -114,6 +115,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     const needs: BaseNeed[] = [];
     notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs }));
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
+    notes.push(...namePlainObjects(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...fitMeshEdits(data.files, options.modDir));
     notes.push(...addMissingFrames(data.files, options.modDir));
     notes.push(...settleSoundTables(data.files, options.modDir));
@@ -124,7 +126,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...paintSolidFaces(data.files, options.modDir, options.upload));
     notes.push(...keepMissingPictures(data.files, options.modDir, options.upload));
     notes.push(...settleTranslations(data.files, options.modDir));
-    checkPlayable(data.files, options.modDir, options.gameVersion);
+    checkPlayable(data.files, options.modDir, options.gameVersion, options.upload);
 
     // Working files of the converter's own.
     const out = data.files.filter((file) => !/^games\/[^/]+\/(_meta|_loose)\//i.test(file.path));
