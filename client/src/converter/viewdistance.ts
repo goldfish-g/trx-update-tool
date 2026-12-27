@@ -17,8 +17,8 @@
 // Some builders add a file for the registry, to be opened before the first
 // start ("APPLY FIRST.reg"). Most of them ask for what TR2Main starts with, or
 // for more. The Mood games (TRCustoms 3443, 3444, 3445 and 3452) want
-// darkness from 12 blocks to 32, and 3500 the view of the original program:
-// those keep TRX's own. TR2Main brings a folder of such files as well, for
+// darkness from 12 blocks to 32, and 3412 and 3500 the view of the original
+// program: those keep TRX's own. TR2Main brings a folder of such files as well, for
 // players to choose from, which says nothing about a builder.
 
 import { hasNewerTR2Main, madeForOriginal } from './engine.ts';
