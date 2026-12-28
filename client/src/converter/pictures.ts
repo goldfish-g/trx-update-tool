@@ -8,7 +8,9 @@
 // laid out as a whole TRX brings them along. A builder who drew their own
 // loading screens in place of TRX's in images/ and left TRX's in 4x3/ saw
 // their own on their screen, and a player on a squarer one would see TRX's
-// instead. Those of TRX's go, so the builder's show on every screen.
+// instead. Those of TRX's go, so the builder's show on every screen. The other way
+// round, a builder's picture in 4x3/ alone is put into images/ too, which TRX
+// starts from.
 //
 // Pictures the builder's install lacks. A game laid out as a whole TRX is its
 // own install: its TRX looks a picture up in the game's images/, its base
@@ -20,10 +22,11 @@
 import { laidOutGame } from './gamedata.ts';
 import { parseJSON5 } from './json5.ts';
 import { isStockPicture } from './stock.ts';
+import { STOCK_PICTURES } from './stockpictures.generated.ts';
 import type { MappedFile } from './types.ts';
 
-/** A directory TRX reads as a screen shape: sscanf(entry, "%dx%d"). */
-const SHAPE_DIR = /^\d+x\d+/;
+/** A picture in a directory TRX reads as a screen shape: sscanf(entry, "%dx%d"). */
+const SHAPED_PICTURE = /^((\d+)x(\d+)[^/]*)\/([^/]+)$/;
 
 /** The extensions TRX tries for a picture in place of its own (game/paths.c, m_ImageExtensions). */
 const IMAGE_EXTENSIONS = ['.webp', '.png', '.jpg', '.jpeg', '.pcx', '.bmp'];
@@ -37,24 +40,39 @@ const isObject = (value: unknown): value is AnyObj => typeof value === 'object' 
 export async function keepOwnPictures(files: MappedFile[], modDir: string): Promise<{ files: MappedFile[]; notes: string[] }> {
     const prefix = `games/${modDir}/images/`;
     const pictures = new Map<string, MappedFile>();
+    const shaped = new Map<string, { shape: string; ratio: number; file: MappedFile; stock: boolean }[]>();
     for (const file of files) {
-        if (file.path.startsWith(prefix)) pictures.set(file.path.slice(prefix.length).toLowerCase(), file);
+        if (!file.path.startsWith(prefix)) continue;
+        const rel = file.path.slice(prefix.length).toLowerCase();
+        pictures.set(rel, file);
+        const [, shape, width, height, name] = SHAPED_PICTURE.exec(rel) ?? [];
+        if (!name) continue;
+        const others = shaped.get(name) ?? [];
+        others.push({ shape: shape!, ratio: Number(width) / Number(height), file, stock: await isStockPicture(file) });
+        shaped.set(name, others);
     }
     const dropped = new Set<MappedFile>();
-    const shapes = new Set<string>();
-    for (const [rel, file] of pictures) {
-        const parts = rel.split('/');
-        if (parts.length !== 2 || !SHAPE_DIR.test(parts[0]!)) continue;
-        const main = pictures.get(parts[1]!);
-        if (main === undefined || await isStockPicture(main) || !await isStockPicture(file)) continue;
-        dropped.add(file);
-        shapes.add(parts[0]!);
+    const shapes: string[] = [];
+    const moved: MappedFile[] = [];
+    for (const [name, others] of shaped) {
+        const main = pictures.get(name);
+        // Without one of its own in images/ TRX's shows there: the builder's widest takes its place.
+        if (main === undefined ? STOCK_PICTURES[name] !== undefined : await isStockPicture(main)) {
+            const [own] = others.filter(({ stock }) => !stock).sort((a, b) => b.ratio - a.ratio);
+            if (own === undefined) continue;
+            if (main !== undefined) dropped.add(main);
+            moved.push({ path: prefix + own.file.path.split('/').pop()!, data: own.file.data });
+        }
+        for (const { shape, file, stock } of others) {
+            if (!stock) continue;
+            dropped.add(file);
+            shapes.push(shape);
+        }
     }
-    if (dropped.size === 0) return { files, notes: [] };
-    return {
-        files: files.filter((f) => !dropped.has(f)),
-        notes: [`Left out ${dropped.size} of TRX's own pictures for other screen shapes (${[...shapes].sort().join(', ')}) that stood beside pictures of the game's own, so its own show on every screen.`],
-    };
+    const notes: string[] = [];
+    if (shapes.length > 0) notes.push(`Left out ${shapes.length} of TRX's own pictures for other screen shapes (${[...new Set(shapes)].sort().join(', ')}) that stood beside pictures of the game's own, so its own show on every screen.`);
+    if (moved.length > 0) notes.push(`Shows ${moved.length} of the game's own pictures on every screen, which it brings for one screen shape beside TRX's for the others.`);
+    return { files: dropped.size + moved.length === 0 ? files : [...files.filter((f) => !dropped.has(f)), ...moved], notes };
 }
 
 /** Each place in a game flow that names a picture, with the name or names it gives. */
