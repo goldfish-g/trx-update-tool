@@ -136,7 +136,8 @@ new release with all of TRX's tags:
   node scripts/extract-stock-pictures.mjs <directory with games/<game>/images>
   ```
 - `client/src/templates/base/lara_tr2.ts` and `lara_tr3.ts` hold TRX's own set of
-  Lara's moves, `lara_animations.bin`, which is not in its repository either, and
+  Lara's moves, `lara_animations.bin`, and `lara_extra_tr2.ts` and `lara_extra_tr3.ts`
+  her special ones, `lara_extra.bin`. Neither file is in its repository.
   `client/src/converter/laramoves.generated.ts` tells the moves of the original
   games' levels from a builder's. The script needs the files of an engine build
   and every level of the original Tomb Raider II and III. It names the moves and
