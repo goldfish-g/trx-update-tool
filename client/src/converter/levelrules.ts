@@ -21,6 +21,7 @@ import type { BaseGame } from './basegame.ts';
 import type { GameConditions } from './weather.ts';
 import type { MappedFile } from './types.ts';
 import { SNOW_SEVERITY } from './weatherlook.ts';
+import { carryWithoutModels } from './carried.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
@@ -486,6 +487,11 @@ export function applyLevelRules(
     if (gameVersion === 3) tr3Rules(s, applies, levels, base.lostArtifact, conditions);
     else if (gameVersion === 2) tr2Rules(s, applies, levels);
     else tr1Rules(s, applies);
+    // Last, as it moves what follows in the level files.
+    const carries = classic && gameVersion === 3 ? carryWithoutModels(levels, levelFiles, files.find((f) => f.path === prefix + 'gameflow.json5')) : 0;
+    if (carries > 0) {
+        notes.push(`Let Lara have what ${carries} level${carries === 1 ? ' has' : 's have'} no model of for the inventory, as the original engine did.`);
+    }
 
     const out = files.slice();
 
