@@ -14,6 +14,7 @@
 import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
 import { keepPlainColours } from './colours.ts';
+import { closeAfterLastLevel } from './ending.ts';
 import { madeForOriginal } from './engine.ts';
 import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
@@ -128,8 +129,10 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
         data.files = soundtrack.files;
         notes.push(...soundtrack.notes);
     }
+    const ending = closeAfterLastLevel(data.files, options.modDir, options.gameVersion, options.upload, base.gameScript, ways);
+    notes.push(...ending.notes);
     const needs: BaseNeed[] = [];
-    notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs, ways }));
+    notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs, ways, last: ending.last }));
     notes.push(...wearPickedOutfit(data.files, options.modDir, options.gameVersion));
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...namePlainObjects(data.files, options.modDir, options.gameVersion, options.upload));
