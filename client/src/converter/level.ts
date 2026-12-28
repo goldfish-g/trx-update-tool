@@ -395,6 +395,7 @@ export function readAlphabet(data: Uint8Array): { gameVersion: 1 | 2 | 3; glyphs
 const TO_CAMERA = 1;
 const TO_FINISH = 7;
 const TO_CD = 8;
+const TO_SECRET = 10;
 const TO_FLYBY = 12;
 const FT_DOOR = 1;
 const FT_TILT = 2;
@@ -501,13 +502,13 @@ export function remapMusicTriggers(data: Uint8Array, level: LevelData, map: (tra
     return changed;
 }
 
-/** The music tracks a level's triggers play (TO_CD), as the level file numbers them. */
-export function cdTracks(data: Uint8Array): number[] {
+/** What a level's triggers name for one kind of command, each once: the tracks they play (TO_CD), the secrets they count (TO_SECRET). */
+function triggered(data: Uint8Array, wanted: number): number[] {
     const level = readLevel(data);
     if (level === null) return [];
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const word = (i: number) => view.getUint16(level.floorDataOffset + i * 2, true);
-    const tracks = new Set<number>();
+    const found = new Set<number>();
     for (const start of new Set(level.sectorFloorData)) {
         if (start === 0 || start >= level.floorDataCount) continue;
         let i = start;
@@ -530,13 +531,19 @@ export function cdTracks(data: Uint8Array): number[] {
                     command = word(i++);
                     const kind = (command & 0x7c00) >> 10;
                     if (kind === TO_CAMERA || kind === TO_FLYBY) command = word(i++);
-                    else if (kind === TO_CD) tracks.add(command & 0x3ff);
+                    else if (kind === wanted) found.add(command & 0x3ff);
                 } while (!(command & 0x8000));
             }
         } while (!(entry & 0x8000));
     }
-    return [...tracks].sort((a, b) => a - b);
+    return [...found].sort((a, b) => a - b);
 }
+
+/** The music tracks a level's triggers play, as the level file numbers them. */
+export const cdTracks = (data: Uint8Array): number[] => triggered(data, TO_CD);
+
+/** The secrets a level's triggers count, by their numbers. */
+export const secretsOf = (data: Uint8Array): number[] => triggered(data, TO_SECRET);
 
 // ---------------------------------------------------------------------------
 // Objects
