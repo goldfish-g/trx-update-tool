@@ -142,32 +142,30 @@ export async function keepEndPictures(files: MappedFile[], modDir: string, gameV
         return ORIGINAL_LOADING_PICTURES.has(await blobId(read.file.data)) ? fileName(read.file.path).replace(/\.[^.]*$/, '.webp') : addPicture(files, modDir, [read]);
     };
 
-    // One entry for each picture and, in III, for those that are not there, which a tap passes over at once.
-    const pictures: { name: string | null; missing: number }[] = [];
+    // What is on the screen for each of the program's pictures. III waits just as long for one that is not there.
+    const onScreen: { name: string | null; missing: boolean }[] = [];
     const loaded: (string | null)[] = [gameVersion === 3 ? await levelPicture() : null];
     for (const path of program.pictures) {
         const name = await shown(path);
-        const last = pictures.at(-1);
-        if (name !== null) {
-            loaded.push(name);
-            pictures.push({ name, missing: 0 });
-        } else if (gameVersion === 3 && last !== undefined && last.missing > 0) {
-            last.missing++;
-        } else if (gameVersion === 3) {
-            pictures.push({ name: loaded.at(-2) ?? null, missing: 1 });
-        }
+        if (name !== null) loaded.push(name);
+        if (name !== null || gameVersion === 3) onScreen.push({ name: name ?? loaded.at(-2) ?? loaded[0]!, missing: name === null });
     }
     const { fade_in_time, display_time, fade_out_time } = program.times;
-    const events = pictures.map(({ name, missing }): AnyObj => ({
-        type: 'display_picture',
-        credit: true,
-        ...(name !== null && { path: name }),
-        ...program.times,
-        display_time: display_time + Math.max(missing - 1, 0) * (fade_in_time + display_time + fade_out_time),
-    }));
+    /** The pictures as events. Those that are not there are one where they look the same, which a tap passes over at once. */
+    const credits = (afterStatistics: boolean): AnyObj[] => {
+        const events: AnyObj[] = [];
+        onScreen.forEach(({ name, missing }, i) => {
+            // The level's own screen still stands behind its statistics, in grey, before its picture comes (seen on TRCustoms 2026).
+            const path = i === 0 && missing && afterStatistics ? undefined : name ?? undefined;
+            const last = events.at(-1);
+            if (missing && onScreen[i - 1]?.missing && last!.path === path) last!.display_time = Math.round((last!.display_time + fade_in_time + display_time + fade_out_time) * 10) / 10;
+            else events.push({ type: 'display_picture', credit: true, ...(path !== undefined && { path }), ...program.times });
+        });
+        return events;
+    };
     let behind = program.behind === undefined ? null : await shown(program.behind);
     // The statistics of III come over what is on the screen.
-    if (behind === null && gameVersion === 3) behind = pictures.at(-1)!.name;
+    if (behind === null && gameVersion === 3) behind = onScreen.at(-1)!.name;
     if (behind === null) {
         behind = BLACK;
         const path = `games/${modDir}/images/${BLACK}`;
@@ -176,7 +174,7 @@ export async function keepEndPictures(files: MappedFile[], modDir: string, gameV
     for (const level of ends) {
         level.sequence = (level.sequence as AnyObj[]).flatMap((event) => (event.type !== 'total_stats' ? [event] : [
             { type: 'play_music', music_track: program.track },
-            ...events,
+            ...credits((level.sequence as AnyObj[]).some(({ type }) => type === 'level_stats')),
             ...(program.black === undefined ? [] : [{ type: 'display_picture', credit: true, fade_in_time: 0, display_time: program.black, fade_out_time: 0 }]),
             { ...event, background_path: behind },
         ]));
