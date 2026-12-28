@@ -11,8 +11,8 @@
 // games/<mod>/starting_settings.json5 (plain JSON, as TRX writes its file),
 // for whoever plays it to lay them over the player's settings. What belongs
 // to the builder's machine and person stays out: the window, the shape of the
-// picture, the controls, the language, records, and the outfit they last tried
-// on.
+// picture, the controls, the language and records. The outfit they picked goes
+// into the game flow instead (wearPickedOutfit).
 //
 // The shape of the picture and vertical sync used to go along, so there are
 // players whose settings still have the builder's. What the builder had there
@@ -25,6 +25,7 @@
 // (modules/ui/settings/presets.lua), so a game whose archive changed any
 // keeps the whole set as it was, in games/<mod>/presets/.
 
+import { getCfgFile } from '../templates/index.ts';
 import { isTouchSetting, renameSettingKeys } from './datafiles.ts';
 import { parseJSON5 } from './json5.ts';
 import { isStock } from './stock.ts';
@@ -51,8 +52,8 @@ const PERSONAL = new Set([
     'touch_button_scale', 'touch_dpad_deadzone', 'touch_dpad_scale', 'touch_opacity',
     // The player: their language, their records, what they were checking.
     'language', 'media_language', 'assault_stats', 'racetrack_stats', 'enable_fps_counter',
-    // An outfit picked in the settings dresses Lara in every level; the
-    // game flow says what she wears where.
+    // The outfit goes to the levels, as in a setting it would count as picked
+    // by the player, and dress Lara in levels of the original too.
     'lara_outfit',
 ]);
 const PERSONAL_PATTERN = /^(?:cntlr_)?layout_\d+$/;
@@ -116,6 +117,43 @@ export function keepStartingSettings(files: MappedFile[], modDir: string, gameVe
         return [`Kept the settings the game came with (cfg/${DISPLAY[name] ?? name}), such as how it draws and sounds, for its players to start from, without the builder's screen, controls and language.`];
     }
     return [];
+}
+
+/**
+ * Dresses Lara in the outfit the builder had picked in the settings, in every
+ * level the game brings. TRX puts that one on her wherever the game runs, over
+ * what the game flow asks for, so it is what the archive's players see. A
+ * level of the original game, which the archive names but does not bring,
+ * keeps its own: a diving suit, say.
+ */
+export function wearPickedOutfit(files: MappedFile[], modDir: string, gameVersion: number): string[] {
+    const prefix = `games/${modDir}/`;
+    const decoder = new TextDecoder();
+    const read = (path: string): AnyObj | null => {
+        const file = files.find((f) => f.path === prefix + path);
+        return file ? parseSettings(decoder.decode(file.data)) : null;
+    };
+    const settings = candidates(gameVersion).map((name) => read(`_meta/settings/${name}`)).find((own) => own !== null);
+    const outfit: unknown = settings?.lara_outfit ?? settings?.['visuals.lara_outfit'];
+    const flow = read('gameflow.json5');
+    if (typeof outfit !== 'string' || !flow) return [];
+    // TRX passes over an outfit it does not know, and what a game forces goes over the settings.
+    const known = (read('outfits.json5') ?? parseSettings(getCfgFile('outfits.json5')))?.outfits;
+    if (typeof known !== 'object' || known === null || !(outfit in known)) return [];
+    const forced = flow.enforced_config;
+    if (typeof forced === 'object' && forced !== null && ('lara_outfit' in forced || 'visuals.lara_outfit' in forced || forced.visuals?.lara_outfit !== undefined)) return [];
+
+    const name = (path: unknown): string => String([path].flat()[0]).split(/[\\/]/).pop()!.toLowerCase();
+    const brought = new Set(files.filter((f) => /^(?:levels|cuts)\//.test(f.path.slice(prefix.length)) && f.path.startsWith(prefix)).map((f) => name(f.path)));
+    const dressed: string[] = [];
+    for (const entry of [flow.title, flow.levels, flow.cutscenes].flat() as (AnyObj | null | undefined)[]) {
+        if (typeof entry !== 'object' || entry === null || !brought.has(name(entry.path)) || entry.lara_outfit === outfit) continue;
+        entry.lara_outfit = outfit;
+        dressed.push(name(entry.path));
+    }
+    if (dressed.length === 0) return [];
+    files.find((f) => f.path === prefix + 'gameflow.json5')!.data = new TextEncoder().encode(JSON.stringify(flow, null, 4));
+    return [`Lara wears the outfit ${outfit} in ${dressed.join(', ')}, as picked in the settings the game came with.`];
 }
 
 /**
