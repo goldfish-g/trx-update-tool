@@ -36,8 +36,13 @@ const INTO_DATA = new RegExp(`${PUT}[^]{0,160}?${DATA_FOLDER}|${DATA_FOLDER}[^]{
 export function goesIntoTheOriginal(upload: readonly MappedFile[]): boolean {
     if (!upload.some((file) => /\.exe$/i.test(file.path) && !/(setup|config|install|unins)[^\\/]*$/i.test(file.path))) return true;
     return upload.some((file) => TEXT.test(file.path) && file.data.length < 1e6
-        && INTO_DATA.test(new TextDecoder('latin1').decode(file.data).replace(/\0/g, '').replace(/<[^>]*>/g, ' ')));
+        && INTO_DATA.test(new TextDecoder('latin1').decode(file.data).replace(/\0/g, '').replace(/<\/?[a-z!][^<>]{0,300}>/gi, ' ')));
 }
+
+/** A level in the order of play: its file, its place in the list, and whether the game ends by itself after it. */
+type Step = { name: string; place: number; ends: boolean };
+
+const endsGame = (events: unknown[]): boolean => events.some((event) => isObject(event) && GAME_ENDS.has(event.type));
 
 export type Ending = {
     notes: string[];
@@ -87,13 +92,13 @@ export function closeAfterLastLevel(
     // lacks, so there the script itself says it.
     const dat = files.find((f) => f.path === prefix + 'tombpc.dat');
     const script = dat && gameVersion >= 2 ? parseTR2Script(dat.data, gameVersion) : null;
-    const order: { name: string; place: number }[] = [];
+    const order: Step[] = [];
     /** The first level that ends with a missing scene, by its place in the order. */
     let sceneAt = -1;
     if (script) {
         for (const number of script.newGame) {
             const name = fileName(script.filenames[number]);
-            order.push({ name, place: levels.findIndex((level) => isObject(level) && level.type !== 'gym' && fileName(level.path) === name) });
+            order.push({ name, place: levels.findIndex((level) => isObject(level) && level.type !== 'gym' && fileName(level.path) === name), ends: endsGame(script.sequences[number] ?? []) });
         }
     } else {
         const seen = new Set<number>();
@@ -101,24 +106,29 @@ export function closeAfterLastLevel(
             seen.add(place);
             const level = levels[place];
             if (!isObject(level) || level.type === 'gym' || level.type === 'dummy' || level.type === 'current') continue;
-            order.push({ name: fileName([level.path].flat()[0]), place });
             const events: unknown[] = Array.isArray(level.sequence) ? level.sequence : [];
+            order.push({ name: fileName([level.path].flat()[0]), place, ends: endsGame(events) });
             if (sceneAt < 0 && brought.has(order.at(-1)!.name) && events.some((event) => missingScene(event) !== null)) sceneAt = order.length - 1;
-            if (events.some((event) => isObject(event) && GAME_ENDS.has(event.type))) break;
+            if (order.at(-1)!.ends) break;
             const way = ways[wayKey(level.path)];
             if (way !== undefined) place = way - 1;
         }
     }
     const there = order.map(({ name, place }) => place >= 0 && brought.has(name));
-    const endsItself = ({ place }: { place: number }): boolean => {
-        const { sequence } = levels[place] as AnyObj;
-        return Array.isArray(sequence) && sequence.some((event) => isObject(event) && GAME_ENDS.has(event.type));
-    };
     /** Beside the original, what is missing here may be there. */
     const inOriginal = (name: string): boolean => name in (BASE_GAME_FILES[gameVersion]?.levels ?? {}) && goesIntoTheOriginal(upload);
-    let closing: { name: string; place: number }[] = [];
+    let closing: Step[] = [];
     const at = there.lastIndexOf(true);
-    if (at >= 0 && at < order.length - 1 && !endsItself(order[at]) && !inOriginal(order[at + 1].name)) closing = [order[at]];
+    if (at >= 0 && at < order.length - 1 && !order[at].ends && !inOriginal(order[at + 1].name)) {
+        closing = [order[at]];
+        // A list with a second copy of its levels goes to the title before
+        // the copies (gameflow.ts). Here the game closes instead.
+        const { sequence } = levels[order[at].place] as AnyObj;
+        if (script && Array.isArray(sequence) && sequence.at(-1)?.type === 'exit_to_title') {
+            sequence[sequence.length - 1] = { type: 'level_complete' };
+            file.data = new TextEncoder().encode(JSON.stringify(flow, null, 4));
+        }
+    }
     if (sceneAt >= 0) {
         const level = levels[order[sceneAt].place] as AnyObj;
         const events = level.sequence as unknown[];
