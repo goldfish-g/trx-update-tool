@@ -8,7 +8,7 @@ import { cfgGameflow, dressClassicGame, translateLegacy } from './legacy.ts';
 import { currentInjectionName, originalCutscene } from './stock.ts';
 import { LANGUAGES } from './programtexts.ts';
 import { setPath } from './strings.ts';
-import { BASE_INJECTIONS } from '../templates/base/index.ts';
+import { BASE_FILES, BASE_INJECTIONS } from '../templates/base/index.ts';
 import sceneDivingSuit from './lua/scenes/diving_suit.lua?raw';
 import sceneDrinkCan from './lua/scenes/drink_can.lua?raw';
 
@@ -369,11 +369,11 @@ async function buildGameflow(
                 const templateLevel = gameflow.levels[0];
 
                 // What the archive brought, by the name a script gives it.
-                const uploaded: Record<string, boolean> = {};
+                const uploaded: Record<string, MappedFile> = {};
                 const films: string[] = [];
                 for (let i = 0; i < result.length; i++) {
                     if (result[i].path.indexOf(modPrefix) === 0) {
-                        uploaded[baseName(result[i].path)] = true;
+                        uploaded[baseName(result[i].path)] = result[i];
                         if (result[i].path.startsWith(modPrefix + 'fmv/') && !tooLargeFilm(result[i].data)) films.push(baseName(result[i].path));
                     }
                 }
@@ -459,6 +459,8 @@ async function buildGameflow(
                 // first is Lara's home.
                 gameflow.levels = [];
                 const levelTexts: LevelTexts[] = [];
+                const toHave = new Set<string>();
+                let namesThings = false;
                 const numbers: number[] = [];
                 const copies: AnyObj[] = [];
                 const playedAs = playedNumbers(scriptInfo.filenames.map(baseName), scriptInfo.newGame,
@@ -485,7 +487,12 @@ async function buildGameflow(
                          && scriptInfo.levelTitles[i])
                             ? readLetters(scriptInfo.levelTitles[i])
                             : base.replace(/\.[^.]+$/, '');
-                    const names = Object.entries(scriptInfo.thingNames[i] ?? {});
+                    // A placeholder is the name of a thing on a PC as well. Where the level
+                    // has no such thing nobody reads it.
+                    const things = thingsToHave(uploaded[base], entry.sequence, gameVersion);
+                    things.forEach((thing) => toHave.add(thing));
+                    const names = Object.entries(scriptInfo.thingNames[i] ?? {}).filter(([thing, name]) => things.has(thing) || !PLACEHOLDER.test(name));
+                    if (names.some(([thing]) => things.has(thing))) namesThings = true;
                     levelTexts.push({
                         title: title,
                         ...(names.length > 0
@@ -541,7 +548,10 @@ async function buildGameflow(
                 const gfPath = modPrefix + 'gameflow.json5';
                 result.push({ path: gfPath, data: gfData });
 
-                const strFiles = generateStrings(modDir, templateMod, levelTexts, scriptInfo.words);
+                // Tomb Raider III has names for its artefacts in every script, which only
+                // show in a game that has one.
+                const words = new Map([...scriptInfo.words].filter(([path]) => !path.startsWith('objects/quest_item_') || toHave.has(path.split('/')[1])));
+                const strFiles = generateStrings(modDir, templateMod, levelTexts, words, namesThings);
                 result.push(...outfitFiles, ...strFiles);
 
                 // tomb2.exe played the file Music_GetRealTrack gave for the
@@ -686,6 +696,17 @@ export function addOutfitLabel(files: MappedFile[], modDir: string): void {
     file.data = new TextEncoder().encode(JSON.stringify(strings, null, 4));
 }
 
+/** What the lists of the builders' tools call a thing nobody named, and no name at all. */
+const PLACEHOLDER = /^\s*(?:[PK][1-4])?\s*$/i;
+
+/** The keys, puzzle pieces, pickups and artefacts that lie in a level or that its script gives. */
+function thingsToHave(file: MappedFile, sequence: AnyObj[], gameVersion: number): Set<string> {
+    const names = new Map([...(BASE_FILES[`tr${gameVersion}/catalog_objects.csv`] ?? '').matchAll(/^(\d+),\s*((?:puzzle|pickup|key|quest)_item_\d)\b/gm)].map(([, id, name]) => [Number(id), name]));
+    const lying = (readLevel(file.data)?.items ?? []).map(({ objectId }) => names.get(objectId));
+    const given = sequence.filter(({ type }) => type === 'give_item' || type === 'add_secret_reward').map(({ object_id }) => object_id as string);
+    return new Set([...lying, ...given].filter((name) => name !== undefined));
+}
+
 /** What TRX's strings files hold of a level: its title and its own names for things. */
 type LevelTexts = { title: string; objects?: Record<string, { name: string }> };
 
@@ -694,6 +715,7 @@ function generateStrings(
     templateMod: string,
     levels: LevelTexts[],
     words: ReadonlyMap<string, string> = new Map(),
+    namesThings = false,
 ): MappedFile[] {
     const files: MappedFile[] = [];
     try {
@@ -712,11 +734,11 @@ function generateStrings(
             }
         }
         // TRX reads its own words in a player's language after the game's first file, so
-        // these have to stand in a file for each of them.
-        for (const language of words.size > 0 ? LANGUAGES : []) {
+        // the author's have to stand in a file for each of them.
+        for (const language of words.size > 0 || namesThings ? LANGUAGES : []) {
             const path = `games/${modDir}/strings-${language}.json5`;
             if (files.some((file) => file.path === path)) continue;
-            const strObj: AnyObj = {};
+            const strObj: AnyObj = { levels };
             words.forEach((word, place) => setPath(strObj, place, word));
             files.push({ path, data: new TextEncoder().encode(JSON.stringify(strObj, null, 4)) });
         }
