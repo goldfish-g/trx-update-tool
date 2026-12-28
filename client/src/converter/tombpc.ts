@@ -261,6 +261,10 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         const cutsceneTracks: number[] = [];
         for (let i = 0; i < numCutscenes; i++) cutsceneTracks.push(-1);
 
+        // The picture shows while the level itself loads, after any film, and
+        // stays the one for the levels behind it whose sequences name none.
+        let loadingPicture = -1;
+
         function translateSequence(ops: Opcode[]): TranslatedSequence {
             const pre: Record<string, unknown>[] = [];
             const post: Record<string, unknown>[] = [];
@@ -284,6 +288,15 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
 
                 case GFE.START_LEVEL:
                     seenLevel = true;
+                    // The program of Tomb Raider II has no use for one. It goes by its name
+                    // in the script until titlepictures.ts finds it.
+                    if (gameVersion === 3 && pictureBlock.strings[loadingPicture]) {
+                        pre.push({ type: 'loading_screen', path: pictureBlock.strings[loadingPicture], fade_in_time: 1, fade_out_time: 1 });
+                    }
+                    break;
+
+                case GFE.LOADING_PIC:
+                    loadingPicture = arg;
                     break;
 
                 case GFE.PLAY_FMV:
