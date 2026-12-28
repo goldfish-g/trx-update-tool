@@ -50,6 +50,8 @@ export const ORIGINAL_NOTICES = new Set([
     // Tomb Raider III, in Europe and in America, and as builders saved them again, some in another size.
     '59e955e3afa2033a', '13be807f424986c5', '18ffb3f45211d5e2', 'cc04d3dd09ddb88c', '6144d1b5470fcb33', 'fc6ceb136acc2ced',
     '6361c289443df120', '4a6757bbe82c3522', '07733bc6f5747c8b',
+    // The logo of Eidos from Tomb Raider I, which two games for Tomb Raider III begin with (TRCustoms 3485, 3984).
+    'd59cbad1aee61faa',
 ]);
 
 /** The picture the program beside the game shows when it starts, or null. */
