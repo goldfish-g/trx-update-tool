@@ -710,7 +710,7 @@ export function addOutfitLabel(files: MappedFile[], modDir: string): void {
 const PLACEHOLDER = /^\s*(?:[PK][1-4])?\s*$/i;
 
 /** The keys, puzzle pieces, pickups and artefacts that lie in a level or that its script gives. */
-function thingsToHave(file: MappedFile, sequence: AnyObj[], gameVersion: number): Set<string> {
+export function thingsToHave(file: MappedFile, sequence: AnyObj[], gameVersion: number): Set<string> {
     const names = new Map([...(BASE_FILES[`tr${gameVersion}/catalog_objects.csv`] ?? '').matchAll(/^(\d+),\s*((?:puzzle|pickup|key|quest)_item_\d)\b/gm)].map(([, id, name]) => [Number(id), name]));
     const lying = (readLevel(file.data)?.items ?? []).map(({ objectId }) => names.get(objectId));
     const given = sequence.filter(({ type }) => type === 'give_item' || type === 'add_secret_reward').map(({ object_id }) => object_id as string);
