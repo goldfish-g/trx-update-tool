@@ -31,7 +31,7 @@ import { baseGame } from './basegame.ts';
 import { CURRENT_RELEASE, detectRelease, migrateScripts, settleStockScripts } from './lua.ts';
 import { fitMeshEdits } from './meshedits.ts';
 import { migrateOutfits } from './outfits.ts';
-import { LEGACY_MARKER } from './legacy.ts';
+import { LEGACY_MARKER, type WaysOn } from './legacy.ts';
 import { splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
 import { keepObjectLight } from './objectlight.ts';
@@ -71,9 +71,11 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     const legacy = files.find((f) => f.path === `games/${options.modDir}/${LEGACY_MARKER}`);
     // Whether it was made for an engine before TRX.
     let beforeTRX = false;
+    let ways: WaysOn = {};
     if (legacy) {
         try {
-            const marker = JSON.parse(new TextDecoder().decode(legacy.data)) as { release?: number; notes?: string[] };
+            const marker = JSON.parse(new TextDecoder().decode(legacy.data)) as { release?: number; notes?: string[]; ways?: WaysOn };
+            ways = marker.ways ?? {};
             beforeTRX = marker.release === undefined;
             notes.push(...(marker.notes ?? []));
         } catch {
@@ -102,7 +104,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...scripts.notes);
     notes.push(...await migrateOutfits(scripts.files, options.modDir, guess.release, options.gameVersion));
     const conditions = gameConditions(scripts.files, options.modDir, options.gameVersion, options.upload);
-    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions);
+    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions, ways);
     notes.push(...rules.notes);
     const data = await migrateDataFiles(rules.files, options.modDir, options.gameVersion, guess.release);
     notes.push(...data.notes);
@@ -127,7 +129,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
         notes.push(...soundtrack.notes);
     }
     const needs: BaseNeed[] = [];
-    notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs }));
+    notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs, ways }));
     notes.push(...wearPickedOutfit(data.files, options.modDir, options.gameVersion));
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...namePlainObjects(data.files, options.modDir, options.gameVersion, options.upload));
