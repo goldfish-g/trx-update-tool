@@ -53,7 +53,7 @@ const TR3: Program = {
     pictures: ['pix/theend.bmp', ...NUMBERS.map((n) => `pix/credit${n}.bmp`)],
     behind: 'pix/theend2.bmp',
     track: 121,
-    times: { fade_in_time: 0.3, display_time: 4.5, fade_out_time: 0.3 },
+    times: { fade_in_time: 0.3, display_time: 4.6, fade_out_time: 0.3 },
 };
 
 /** The pictures of the original games by the ids of their contents, and what TRX calls them. */
