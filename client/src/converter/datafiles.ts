@@ -14,6 +14,7 @@ import { GAME_STRING_IDS } from './history.generated.ts';
 import { parseJSON5 } from './json5.ts';
 import { CURRENT_RELEASE, currentMarkup } from './lua.ts';
 import { currentObjectKey, STATS_BACKGROUND } from './objects.ts';
+import { renewedNames, renewSettings } from './oldsettings.ts';
 import { currentInjectionName, isStock, stockInjections } from './stock.ts';
 import type { MappedFile } from './types.ts';
 import { mergeRing } from './ring.ts';
@@ -122,10 +123,15 @@ const RENAMED_SETTINGS: Record<string, SettingRename> = {
     enable_loading_screens: onOff('loading_screens', 'always', 'disabled'),
     load_current_music: onOff('music_load_condition', 'non-ambient', 'never'),
     enable_cine: same('enable_cutscenes'),
+    disable_cine: onOff('enable_cutscenes', false, true),
+    disable_fmv: onOff('enable_fmv', false, true),
+    disable_demo: onOff('enable_demo', false, true),
+    disable_music_in_menu: onOff('enable_music_in_menu', false, true),
+    disable_music_in_inventory: onOff('enable_music_in_inventory', false, true),
     enable_eidos_logo: same('enable_legal'),
     walk_to_items: same('enable_walk_to_items'),
     enabled_inverted_look: same('enable_inverted_look'),
-    fix_wall_jump_glitch: (value) => (value === true ? [['wall_glitch_mode', 'fixed']] : []),
+    fix_wall_jump_glitch: onOff('wall_glitch_mode', 'fixed', 'tr1'),
     enable_enhanced_look: onOff('look_mode', 'unrestricted', 'restricted'),
     enable_barefoot_sfx: same('enable_ps1_sfx'),
     enable_ps_uzi_sfx: same('enable_ps1_sfx'),
@@ -135,6 +141,9 @@ const RENAMED_SETTINGS: Record<string, SettingRename> = {
     fix_pickup_drift_glitch: (value) => (value === false ? [['fix_lara_pickup_embed', false]] : []),
     brightness: same('game_brightness', 'ui_brightness'),
     enable_round_shadow: onOff('shadow_type', 'circle', 'octagon'),
+    enable_bilinear_filter: onOff('texture_filter', 'bilinear', 'point'),
+    enable_deaths_counter: same('show_deaths'),
+    enable_stats_level_header: same('show_level_header'),
     fix_glide_cameras: same('enable_glide_cameras'),
     enable_sunglasses: onOff('sunglasses_mode', 'opaque', 'off'),
     enable_target_change: onOff('target_change_mode', 'enhanced', 'off'),
@@ -207,16 +216,20 @@ export function hideBars(settings: AnyObj): void {
  * Gives the settings a game flow enforces and hides their current names,
  * keeping any it already gives by those. Returns how many it renamed.
  */
-function renameSettings(gameflow: AnyObj, release: number): number {
+function renameSettings(gameflow: AnyObj, gameVersion: number, release: number): number {
     let renamed = 0;
     if (isObject(gameflow.enforced_config)) {
+        renamed += renewSettings(gameflow.enforced_config, { gameVersion, text: null });
         renamed += renameSettingKeys(gameflow.enforced_config);
         if (release < 2) renamed += renameBars(gameflow.enforced_config);
         hideBars(gameflow.enforced_config);
     }
     if (Array.isArray(gameflow.hidden_config)) {
         const names: unknown[] = gameflow.hidden_config.flatMap((name: unknown) => {
-            if (typeof name !== 'string' || !RENAMED_SETTINGS[name]) return [name];
+            if (typeof name !== 'string') return [name];
+            const renewed = renewedNames(name);
+            if (renewed) return renewed;
+            if (!RENAMED_SETTINGS[name]) return [name];
             const now = RENAMED_SETTINGS[name](true).map(([key]) => key);
             return now.length > 0 ? now : RENAMED_SETTINGS[name](false).map(([key]) => key);
         });
@@ -367,7 +380,7 @@ function migrateGameflow(
     // old names only from the player's own settings, and from those of TRX
     // 1.4 and older not at all, so an enforced one is lost unless it takes
     // its current name.
-    const renamed = renameSettings(gameflow, release);
+    const renamed = renameSettings(gameflow, gameVersion, release);
     if (renamed > 0) notes.push(`Gave ${renamed} enforced setting${renamed === 1 ? '' : 's'} the name${renamed === 1 ? '' : 's'} TRX knows ${renamed === 1 ? 'it' : 'them'} by now.`);
     const freed = freeTouchSettings(gameflow);
     if (freed > 0) notes.push(`Left ${freed} touch control setting${freed === 1 ? '' : 's'} the game flow hid or enforced to the player, as on a phone or a tablet the touch controls are the only controls there are.`);
