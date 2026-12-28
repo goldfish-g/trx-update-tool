@@ -34,26 +34,32 @@ export function besideProgram(upload: readonly MappedFile[]): Map<string, Mapped
     return new Map(upload.filter((file) => lower(file.path).startsWith(root)).map((file) => [lower(file.path).slice(root.length), file]));
 }
 
-/** The picture a program beside the game shows from the first of these paths that it reads and finds, once for each shape of screen that has its own. */
+/** The picture a program beside the game reads for a path, once for each shape of screen that has its own. */
+export function picturesRead(beside: ReadonlyMap<string, MappedFile>, path: string): Shown[] {
+    const tr2Main = beside.get('tr2main.dll');
+    const stem = fileName(path).replace(/\.[^.]+$/, '');
+    const first = (dir: string, kinds: readonly string[]): MappedFile | undefined => kinds.map((kind) => beside.get(`${dir}${stem}.${kind}`)).find((file) => file !== undefined);
+    // The first builds of TR2Main read what the original program does.
+    if (tr2Main !== undefined && names(tr2Main, '.png')) {
+        const shaped = SHAPES.flatMap((shape) => {
+            const file = first(`pix/${shape}/`, KINDS);
+            return file === undefined ? [] : [{ shape, file }];
+        });
+        if (shaped.length > 0) return shaped;
+        const file = first('pix/', [...KINDS, 'pcx']) ?? first('data/', KINDS);
+        if (file !== undefined) return [{ shape: null, file }];
+    }
+    const file = beside.get(path);
+    return file === undefined ? [] : [{ shape: null, file }];
+}
+
+/** The same for the first of these paths that the program names and finds a picture for. */
 export function picturesShown(beside: ReadonlyMap<string, MappedFile>, paths: readonly string[]): Shown[] {
     const programs = [...beside].filter(([path]) => /^[^/]+\.(?:exe|dll)$/.test(path)).map(([, file]) => file);
-    const tr2Main = beside.get('tr2main.dll');
     for (const path of paths) {
         if (!programs.some((program) => names(program, path) || names(program, path.replace('/', '\\')))) continue;
-        const stem = fileName(path).replace(/\.[^.]+$/, '');
-        const first = (dir: string, kinds: readonly string[]): MappedFile | undefined => kinds.map((kind) => beside.get(`${dir}${stem}.${kind}`)).find((file) => file !== undefined);
-        // The first builds of TR2Main read what the original program does.
-        if (tr2Main !== undefined && names(tr2Main, '.png')) {
-            const shaped = SHAPES.flatMap((shape) => {
-                const file = first(`pix/${shape}/`, KINDS);
-                return file === undefined ? [] : [{ shape, file }];
-            });
-            if (shaped.length > 0) return shaped;
-            const file = first('pix/', [...KINDS, 'pcx']) ?? first('data/', KINDS);
-            if (file !== undefined) return [{ shape: null, file }];
-        }
-        const file = beside.get(path);
-        if (file !== undefined) return [{ shape: null, file }];
+        const shown = picturesRead(beside, path);
+        if (shown.length > 0) return shown;
     }
     return [];
 }

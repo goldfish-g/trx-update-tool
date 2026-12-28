@@ -10,12 +10,13 @@
 // its colour (colours.ts), an animation without a frame gets one (frames.ts), and
 // no sunset falls that the script does not turn on (sunset.ts). Lara is never
 // invisible (larashown.ts). The picture a builder put before the title is shown there
-// (startpicture.ts).
+// (startpicture.ts), and those with the names of who made it at the end (endpictures.ts).
 
 import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
 import { keepPlainColours } from './colours.ts';
 import { closeAfterLastLevel } from './ending.ts';
+import { keepEndPictures } from './endpictures.ts';
 import { madeForOriginal } from './engine.ts';
 import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
@@ -124,6 +125,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
     notes.push(...await keepStartPicture(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...await keepTitlePictures(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...await keepEndPictures(data.files, options.modDir, options.gameVersion, options.upload));
     const pictures = await keepOwnPictures(data.files, options.modDir);
     data.files = pictures.files;
     notes.push(...pictures.notes);
