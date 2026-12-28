@@ -54,6 +54,8 @@ export type SettleOptions = {
     needs?: BaseNeed[];
     /** The levels another one than the next follows. */
     ways?: WaysOn;
+    /** The place in the list of the last level the player comes to (ending.ts); the ones behind it are only there for old saves. */
+    last?: number | null;
 };
 
 /** TR1X's names of the stock game's pictures, which TRX ships under these. */
@@ -63,7 +65,7 @@ const STOCK_PICTURES: Record<string, string> = { cred1: 'credits_1.webp', cred2:
 const NOT_BROUGHT = 'not-brought';
 
 /** Sequence events that end the game: no level after one is played. */
-const GAME_ENDS = new Set(['total_stats', 'exit_to_title', 'play_credits']);
+export const GAME_ENDS = new Set(['total_stats', 'exit_to_title', 'play_credits']);
 
 export function settleReferences(files: MappedFile[], modDir: string, gameVersion: number, options: SettleOptions = {}): string[] {
     const prefix = `games/${modDir}/`;
@@ -190,7 +192,7 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
             const cut = !(stock in base.levels);
             need(cut ? 'cut' : 'level', stock, `${cut ? 'cuts' : 'levels'}/${stock}`);
             fetchedLevels.push(stock);
-            if (table === 'levels' && entry.type !== 'gym') playsOriginalLevels = true;
+            if (table === 'levels' && entry.type !== 'gym' && !(typeof options.last === 'number' && levelList.indexOf(entry) > options.last)) playsOriginalLevels = true;
             entry.path = stock;
             // The original's level carries the original's Lara, as TRX's own
             // outfits for the game draw her, guns and all.
