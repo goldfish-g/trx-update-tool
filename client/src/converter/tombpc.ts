@@ -426,8 +426,10 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             seq = level + 2;
         }
 
-        // The first sequence is that of the program's start.
-        const titleFmvs = readOpcodes(0).filter(({ op }) => op === GFE.PLAY_FMV).map(({ arg }) => arg);
+        // The first sequence is that of the program's start: its films, and with
+        // some builders a scene (TRCustoms 2224).
+        const titleEvents = translateSequence(readOpcodes(0)).sequence
+            .filter(({ type }) => type === 'play_fmv' || type === 'play_cutscene');
 
         for (let seq = 0; seq <= numLevels; seq++) {
             if (seq === numLevels
@@ -458,7 +460,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             titleSoundId: titleSoundId,
             titleFiles: titlesBlock.strings,
             fmvFiles: fmvBlock.strings,
-            titleFmvs: titleFmvs,
+            titleEvents: titleEvents,
             cutsceneFiles: cutsceneBlock.strings,
             cutsceneTracks: cutsceneTracks,
             conditions: conditions,
