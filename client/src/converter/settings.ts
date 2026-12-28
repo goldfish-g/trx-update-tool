@@ -122,6 +122,41 @@ export function keepStartingSettings(files: MappedFile[], modDir: string, gameVe
 }
 
 /**
+ * Moves the statistics and films that stand after a scene, in the scene's own
+ * script, to the level the scene ends. Where the builder left scenes out, the
+ * releases before TR1X 4.10 passed over the scene alone, and TRX since passes
+ * over its script. The setting has another name since then.
+ */
+export function keepWhatFollowsScenes(files: MappedFile[], modDir: string, gameVersion: number): string[] {
+    const prefix = `games/${modDir}/`;
+    const read = (path: string): AnyObj | null => {
+        const file = files.find((f) => f.path === prefix + path);
+        return file ? parseSettings(new TextDecoder().decode(file.data)) : null;
+    };
+    const settings = candidates(gameVersion).map((name) => read(`_meta/settings/${name}`)).find((own) => own !== null);
+    const flow = read('gameflow.json5');
+    if (!flow || !settings || (settings.enable_cine !== false && settings.disable_cine !== true)) return [];
+    const { levels = [], cutscenes = [] } = flow as { levels?: AnyObj[]; cutscenes?: AnyObj[] };
+    const moved: string[] = [];
+    cutscenes.forEach((scene, id) => {
+        const events: AnyObj[] = scene.sequence ?? [];
+        const after = events.slice(events.findIndex((event) => event.type === 'loop_game') + 1);
+        const kept = after.filter((event) => ['level_stats', 'total_stats', 'play_fmv'].includes(event.type));
+        const callers = levels.filter((level) => level.sequence?.some((event: AnyObj) => event.type === 'play_cutscene' && event.cutscene_id === id));
+        if (kept.length === 0 || callers.length === 0) return;
+        for (const level of callers) {
+            const end = level.sequence.some((event: AnyObj) => event.type === 'level_complete') ? [] : after.filter((event) => event.type === 'level_complete');
+            level.sequence = level.sequence.flatMap((event: AnyObj) => (event.type === 'play_cutscene' && event.cutscene_id === id ? [event, ...kept, ...end] : [event]));
+        }
+        scene.sequence = events.filter((event) => !kept.includes(event));
+        moved.push(String(scene.path));
+    });
+    if (moved.length === 0) return [];
+    files.find((f) => f.path === prefix + 'gameflow.json5')!.data = new TextEncoder().encode(JSON.stringify(flow, null, 4));
+    return [`The game leaves its scenes out, so what followed ${moved.join(', ')} now follows the level.`];
+}
+
+/**
  * Dresses Lara in the outfit the builder had picked in the settings, in every
  * level the game brings. TRX puts that one on her wherever the game runs, over
  * what the game flow asks for, so it is what the archive's players see. A
