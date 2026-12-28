@@ -30,7 +30,10 @@ const SIGNS: Record<string, string> = {
 };
 
 /** Text of an old game flow with the letters and signs the player saw. */
-export function readLetters(text: string): string {
+export function readLetters(written: string): string {
+    // The programs draw nothing for a letter their fonts do not have: "Estadísticas" reads "Estadsticas" there.
+    // eslint-disable-next-line no-control-regex
+    const text = written.replace(/[\x00-\x1f\x7f-\uffff]/g, '');
     let read = '';
     for (let i = 0; i < text.length; i++) {
         const accent = ACCENTS[text[i]];
@@ -44,13 +47,13 @@ export function readLetters(text: string): string {
         if (letter.length === 1 && letter <= '\u017f') i++;
         read += letter.length === 1 && letter <= '\u017f' ? letter : accent[1];
     }
-    return read.replaceAll('\u00b4', "'");
+    return read;
 }
 
 /** The same for a text that names something, or null where it is none a player can read. */
 export function readText(text: string): string | null {
     // eslint-disable-next-line no-control-regex
-    if (/[\x00-\x1f\x7f-\x9f]/.test(text)) return null;
+    if (/[\x00-\x1f]/.test(text)) return null;
     // An empty one says nothing, where TRX would put its own word for none at all.
     return readLetters(text).trim() || ' ';
 }
