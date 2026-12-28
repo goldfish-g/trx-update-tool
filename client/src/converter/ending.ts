@@ -2,7 +2,9 @@
 // send, most often because the list was made from the original's. The
 // original programs, and TR1X, TR2X and TRX, show the statistics of the last
 // level there is and then close, as they cannot open the next. So does the
-// converted game, through a few lines of its game script.
+// converted game, through a few lines of its game script. TR1X, TR2X and TRX
+// close as well where a level ends with a scene that is missing, the original
+// programs pass over it.
 //
 // Where the original's levels stand behind the last one, they stay in the
 // list and are fetched (references.ts): a save made in one of them, when the
@@ -12,6 +14,7 @@ import { BASE_GAME_FILES } from './basefiles.generated.ts';
 import { parseJSON5 } from './json5.ts';
 import { wayKey, type WaysOn } from './legacy.ts';
 import { GAME_ENDS } from './references.ts';
+import { STARTING_SETTINGS } from './settings.ts';
 import { parseTR2Script } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
 
@@ -21,7 +24,7 @@ const isObject = (value: unknown): value is AnyObj => value !== null && typeof v
 const fileName = (path: unknown): string => (typeof path === 'string' ? path : '').replace(/^.*[\\/]/, '').toLowerCase();
 
 const TEXT = /\.(txt|html?|rtf|doc|md|me|1st|nfo)$/i;
-const DATA_FOLDER = String.raw`(?:\bdata\b['"\s]*(?:sub-?)?(?:folder|directory|dir|portfolio)\b|\b(?:folder|directory|carpeta|directorio|cartella|directory|r.pertoire|ordner|verzeichnis)\b[\s"'\\/]*data\b)`;
+const DATA_FOLDER = String.raw`(?:\bdata\b['"\s]*(?:sub-?)?(?:folder|directory|dir|portfolio)\b|\b(?:folder|directory|carpeta|directorio|cartella|r.pertoire|ordner|verzeichnis)\b[\s"'\\/]*data\b)`;
 const PUT = String.raw`\b(?:cop(?:y|ied|ia|ie|iar|iare|ier|iez)|kopier\w*|paste|extract|unzip|d.zipp\w*|entpack\w*|estra\w*|place[d]?|put|reempla\w*|sostitu\w*)\b`;
 const INTO_DATA = new RegExp(`${PUT}[^]{0,160}?${DATA_FOLDER}|${DATA_FOLDER}[^]{0,80}?${PUT}|\\bhow to install tr ?[23] levels\\b`, 'i');
 
@@ -66,8 +69,18 @@ export function closeAfterLastLevel(
         return none;
     }
     const levels: unknown[] = Array.isArray(flow?.levels) ? flow.levels : [];
+    const scenes: unknown[] = Array.isArray(flow?.cutscenes) ? flow.cutscenes : [];
     const brought = new Set(files.filter((f) => f.path.startsWith(prefix + 'levels/')).map((f) => fileName(f.path)));
     for (const path of [flow.title?.path].flat()) brought.delete(fileName(path));
+    const settings = files.find((f) => f.path === prefix + STARTING_SETTINGS);
+    const plays = !settings || !/"enable_cutscenes"\s*:\s*false/.test(new TextDecoder().decode(settings.data));
+    /** The missing scene an event plays, by the name of its file. */
+    const missingScene = (event: unknown): string | null => {
+        if (!plays || !isObject(event) || event.type !== 'play_cutscene') return null;
+        const scene = scenes[event.cutscene_id];
+        const name = fileName(isObject(scene) ? [scene.path].flat()[0] : null);
+        return name === '' || brought.has(name) ? null : name;
+    };
 
     // The files of the levels in the order they are played, home left out.
     // The converted list leaves out what a script names and the archive
@@ -75,6 +88,8 @@ export function closeAfterLastLevel(
     const dat = files.find((f) => f.path === prefix + 'tombpc.dat');
     const script = dat && gameVersion >= 2 ? parseTR2Script(dat.data, gameVersion) : null;
     const order: { name: string; place: number }[] = [];
+    /** The first level that ends with a missing scene, by its place in the order. */
+    let sceneAt = -1;
     if (script) {
         for (const number of script.newGame) {
             const name = fileName(script.filenames[number]);
@@ -87,30 +102,44 @@ export function closeAfterLastLevel(
             const level = levels[place];
             if (!isObject(level) || level.type === 'gym' || level.type === 'dummy' || level.type === 'current') continue;
             order.push({ name: fileName([level.path].flat()[0]), place });
-            if ((Array.isArray(level.sequence) ? level.sequence : []).some((event: unknown) => isObject(event) && GAME_ENDS.has(event.type))) break;
+            const events: unknown[] = Array.isArray(level.sequence) ? level.sequence : [];
+            if (sceneAt < 0 && brought.has(order.at(-1)!.name) && events.some((event) => missingScene(event) !== null)) sceneAt = order.length - 1;
+            if (events.some((event) => isObject(event) && GAME_ENDS.has(event.type))) break;
             const way = ways[wayKey(level.path)];
             if (way !== undefined) place = way - 1;
         }
     }
     const there = order.map(({ name, place }) => place >= 0 && brought.has(name));
+    const endsItself = ({ place }: { place: number }): boolean => {
+        const { sequence } = levels[place] as AnyObj;
+        return Array.isArray(sequence) && sequence.some((event) => isObject(event) && GAME_ENDS.has(event.type));
+    };
+    /** Beside the original, what is missing here may be there. */
+    const inOriginal = (name: string): boolean => name in (BASE_GAME_FILES[gameVersion]?.levels ?? {}) && goesIntoTheOriginal(upload);
+    let closing: { name: string; place: number }[] = [];
     const at = there.lastIndexOf(true);
-    if (at < 0 || at === order.length - 1) return none;
-    const { name, place } = order[at];
-    const level = levels[place] as AnyObj;
-    if ((Array.isArray(level.sequence) ? level.sequence : []).some((event: unknown) => isObject(event) && GAME_ENDS.has(event.type))) return none;
-    // Beside the original the next level may be there.
-    const next = order[at + 1].name;
-    if (next in (BASE_GAME_FILES[gameVersion]?.levels ?? {}) && goesIntoTheOriginal(upload)) return none;
+    if (at >= 0 && at < order.length - 1 && !endsItself(order[at]) && !inOriginal(order[at + 1].name)) closing = [order[at]];
+    if (sceneAt >= 0) {
+        const level = levels[order[sceneAt].place] as AnyObj;
+        const events = level.sequence as unknown[];
+        if (!inOriginal(events.map(missingScene).find((name) => name !== null)!)) {
+            // An own level behind it is only for the saves made there.
+            closing = [order[sceneAt], ...closing.filter((entry) => entry !== order[sceneAt])];
+            level.sequence = events.filter((event) => missingScene(event) === null);
+            file.data = new TextEncoder().encode(JSON.stringify(flow, null, 4));
+        }
+    }
+    if (closing.length === 0) return none;
 
-    const key = name.replace(/\.[^.]+$/, '');
+    const is = closing.map(({ name }) => `level.key == ${JSON.stringify(name.replace(/\.[^.]+$/, ''))}`).join(' or ');
     const text = [
         'do',
-        '  -- No level follows this one: its author did not send the next. The game',
-        '  -- closes after its statistics, as it does on a PC.',
+        '  -- No level follows this one: its author did not send what comes next. The',
+        '  -- game closes after its statistics, as it does on a PC.',
         '  local trx = _G.trx',
         '  trx.events.on_level_unload(function()',
         '    local level = trx.game.current_level',
-        `    if level ~= nil and level.key == ${JSON.stringify(key)} and level.is_completed then`,
+        `    if level ~= nil and ${closing.length > 1 ? `(${is})` : is} and level.is_completed then`,
         '      trx.game.exit_game()',
         '    end',
         '  end)',
@@ -125,5 +154,6 @@ export function closeAfterLastLevel(
     const data = new TextEncoder().encode(before.replace(/\n*$/, '\n') + text);
     if (own) own.data = data;
     else files.push({ path, data });
-    return { notes: ['Closes after the last level it brings, as on a PC: its list goes on to a level its author did not send.'], last: place };
+    const scene = closing[0] === order[sceneAt];
+    return { notes: [`Closes after ${scene ? closing[0].name : 'the last level it brings'}, as on a PC: ${scene ? 'that level ends with a scene' : 'its list goes on to a level'} its author did not send.`], last: closing[0].place };
 }
