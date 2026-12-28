@@ -9,11 +9,14 @@
 // solid one with empty spots is painted whole (paintfaces.ts), a plain one keeps
 // its colour (colours.ts), an animation without a frame gets one (frames.ts), and
 // no sunset falls that the script does not turn on (sunset.ts). Lara is never
-// invisible (larashown.ts).
+// invisible (larashown.ts). The picture a builder put before the title is shown there
+// (startpicture.ts), and those with the names of who made it at the end (endpictures.ts).
 
 import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
 import { keepPlainColours } from './colours.ts';
+import { closeAfterLastLevel } from './ending.ts';
+import { keepEndPictures } from './endpictures.ts';
 import { madeForOriginal } from './engine.ts';
 import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
@@ -31,17 +34,19 @@ import { baseGame } from './basegame.ts';
 import { CURRENT_RELEASE, detectRelease, migrateScripts, settleStockScripts } from './lua.ts';
 import { fitMeshEdits } from './meshedits.ts';
 import { migrateOutfits } from './outfits.ts';
-import { LEGACY_MARKER } from './legacy.ts';
-import { splitCdAudio } from './cdaudio.ts';
+import { LEGACY_MARKER, type WaysOn } from './legacy.ts';
+import { nameTracks, splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
 import { keepObjectLight } from './objectlight.ts';
 import { namePlainObjects } from './plainobjects.ts';
 import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
-import { keepOwnPresets, keepStartingSettings, wearPickedOutfit } from './settings.ts';
+import { keepOwnPresets, keepStartingSettings, keepWhatFollowsScenes, wearPickedOutfit } from './settings.ts';
 import { settleSingleLevels } from './singlelevels.ts';
+import { keepStartPicture } from './startpicture.ts';
 import { carryEngineStrings, settleTranslations } from './strings.ts';
+import { keepTitlePictures } from './titlepictures.ts';
 import type { MappedFile } from './types.ts';
 import { keepViewDistance } from './viewdistance.ts';
 import { gameConditions, keepWeather } from './weather.ts';
@@ -71,9 +76,11 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     const legacy = files.find((f) => f.path === `games/${options.modDir}/${LEGACY_MARKER}`);
     // Whether it was made for an engine before TRX.
     let beforeTRX = false;
+    let ways: WaysOn = {};
     if (legacy) {
         try {
-            const marker = JSON.parse(new TextDecoder().decode(legacy.data)) as { release?: number; notes?: string[] };
+            const marker = JSON.parse(new TextDecoder().decode(legacy.data)) as { release?: number; notes?: string[]; ways?: WaysOn };
+            ways = marker.ways ?? {};
             beforeTRX = marker.release === undefined;
             notes.push(...(marker.notes ?? []));
         } catch {
@@ -102,7 +109,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...scripts.notes);
     notes.push(...await migrateOutfits(scripts.files, options.modDir, guess.release, options.gameVersion));
     const conditions = gameConditions(scripts.files, options.modDir, options.gameVersion, options.upload);
-    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions);
+    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions, ways);
     notes.push(...rules.notes);
     const data = await migrateDataFiles(rules.files, options.modDir, options.gameVersion, guess.release);
     notes.push(...data.notes);
@@ -113,9 +120,12 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...keepWeather(data.files, options.modDir, conditions));
     notes.push(...keepAuthorSettings(data.files, options.modDir, options.gameVersion, options.upload));
-    const presets = await keepOwnPresets(data.files, options.modDir);
+    const presets = await keepOwnPresets(data.files, options.modDir, options.gameVersion);
     notes.push(...presets.notes);
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
+    notes.push(...await keepStartPicture(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...await keepTitlePictures(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...await keepEndPictures(data.files, options.modDir, options.gameVersion, options.upload));
     const pictures = await keepOwnPictures(data.files, options.modDir);
     data.files = pictures.files;
     notes.push(...pictures.notes);
@@ -126,8 +136,12 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
         data.files = soundtrack.files;
         notes.push(...soundtrack.notes);
     }
+    if (madeForOriginal(options.upload)) notes.push(...nameTracks(data.files, options.modDir));
+    const ending = closeAfterLastLevel(data.files, options.modDir, options.gameVersion, options.upload, base.gameScript, ways);
+    notes.push(...ending.notes);
     const needs: BaseNeed[] = [];
-    notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs }));
+    notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs, ways, last: ending.last }));
+    notes.push(...keepWhatFollowsScenes(data.files, options.modDir, options.gameVersion));
     notes.push(...wearPickedOutfit(data.files, options.modDir, options.gameVersion));
     notes.push(...settleObjects(data.files, options.modDir, options.gameVersion));
     notes.push(...namePlainObjects(data.files, options.modDir, options.gameVersion, options.upload));

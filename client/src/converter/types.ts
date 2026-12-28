@@ -28,6 +28,8 @@ export type ScriptInfo = {
     levelTitles: string[];
     /** What each level calls its keys, puzzle pieces and pickups, under TRX's names for them. */
     thingNames: Record<string, string>[];
+    /** The words of the program itself the author wrote anew, by the path TRX keeps them at. */
+    words: Map<string, string>;
     /** The numbers of the levels "New Game" goes through, as they come. */
     newGame: number[];
     musicTracks: number[];
@@ -36,8 +38,8 @@ export type ScriptInfo = {
     // The title screen's files: its level, then its pictures.
     titleFiles: string[];
     fmvFiles: string[];
-    /** The films of fmvFiles that play when the program starts, before the title. */
-    titleFmvs: number[];
+    /** What plays when the program starts, before the title: films and scenes. */
+    titleEvents: Record<string, unknown>[];
     cutsceneFiles: string[];
     // The music each cutscene plays, from the track set just before it.
     cutsceneTracks: number[];

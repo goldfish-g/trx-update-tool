@@ -273,6 +273,39 @@ const LARA_INJECTIONS: Record<number, string[]> = { 1: ['lara_guns.bin', 'lara_e
 /** Injections TR1X 4.6 merged into another one, which TRX's own carries: lara_jumping.bin into lara_animations.bin. */
 const MERGED_INJECTIONS: Record<number, [string, string][]> = { 1: [['lara_jumping.bin', 'lara_animations.bin']] };
 
+/** By a level's file, the place in the list of the level that follows it, where that is not the next one. */
+export type WaysOn = Record<string, number>;
+
+/** The key of a level in WaysOn. */
+export const wayKey = (path: unknown): string => baseName(String(path ?? '')).toLowerCase().replace(/\.[^.]+$/, '');
+
+/**
+ * Where the old list has a level go on to another one than the next. TRX's
+ * own lists only know the next one (level_complete), its levels can name any
+ * (setEndLevelParameters).
+ */
+function waysOn(old: unknown[], levels: AnyObj[], placeOf: Map<number, number>): WaysOn {
+    const events = (level: unknown): AnyObj[] => (isObject(level) && Array.isArray(level.sequence) ? level.sequence.filter(isObject) : []);
+    const isPlayed = (level: AnyObj): boolean => level.type === undefined || level.type === 'bonus';
+    const ways: WaysOn = {};
+    const straight = new Set<string>();
+    for (const [index, place] of placeOf) {
+        if (!isPlayed(levels[place])) continue;
+        // The way on may be named by the cutscene the level ends with.
+        const named = events(old[index]).flatMap((event) => (event.type === 'exit_to_cine' ? events(old[Number(event.level_id)]) : [event]));
+        const exit = named.find((event) => event.type === 'exit_to_level');
+        const target = exit && placeOf.get(Number(exit.level_id));
+        const next = levels.findIndex((level, i) => i > place && isPlayed(level));
+        const key = wayKey(levels[place].path);
+        if (target === undefined || target === next || !isPlayed(levels[target])) straight.add(key);
+        else if (ways[key] !== undefined && ways[key] !== target) straight.add(key);
+        else ways[key] = target;
+    }
+    // Two entries of one file cannot lead to different levels.
+    for (const key of straight) delete ways[key];
+    return ways;
+}
+
 export type LegacyResult = { files: MappedFile[]; notes: string[] };
 
 // ---------------------------------------------------------------------------
@@ -642,6 +675,8 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
     };
 
     const levels: AnyObj[] = [];
+    // The place each level of the old list has in the new one.
+    const placeOf = new Map<number, number>();
     const cutscenes: AnyObj[] = [];
     let title: AnyObj | null = isObject(old.title) ? { ...old.title } : null;
     old.levels.forEach((original: AnyObj, index: number) => {
@@ -690,6 +725,7 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
         }
         level.type = type === 'gym' && old.gym_enabled === false ? 'dummy' : type;
         if (level.type === 'normal') delete level.type;
+        placeOf.set(index, levels.length);
         levels.push(level);
         const objects = { ...levelObjects(original), ...(isObject(levelStrings[index]) ? levelObjects(levelStrings[index]) : {}) };
         const entry: AnyObj = { title: name ?? (typeof level.path === 'string' ? level.path.replace(/\.[^.]+$/, '') : 'Level') };
@@ -802,7 +838,10 @@ export async function translateLegacy(mapped: MappedFile[], modDir: string, game
     notes.push(`Made for ${engine.version ?? engine.name}: gave its game flow and strings the shape TRX 1.0 reads, and kept Lara in the outfit her levels carry.`);
     if (armed > 0) notes.push(`Gave Lara the guns her levels carry in ${armed} level${armed === 1 ? '' : 's'}, through her outfit, where TRX draws them now.`);
     if (lost > 0) notes.push(`Left out ${lost} flip map or mesh swap event${lost === 1 ? '' : 's'}, which TRX no longer has.`);
-    write(prefix + LEGACY_MARKER, { engine: engine.name, notes });
+    const ways = waysOn(old.levels, levels, placeOf);
+    const led = Object.keys(ways).length;
+    if (led > 0) notes.push(`Kept the way on from ${led} level${led === 1 ? '' : 's'}, which leads to another level than the next in the list.`);
+    write(prefix + LEGACY_MARKER, { engine: engine.name, notes, ways });
 
     // What is left of the legacy files is the converter's working copy.
     return { files: files.filter((file) => !file.path.startsWith(prefix + LEGACY_DIR)), notes };

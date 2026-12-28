@@ -14,13 +14,14 @@
 
 import { BASE_FILES } from '../templates/base/index.ts';
 import { parseJSON5 } from './json5.ts';
-import { LEGACY_MARKER } from './legacy.ts';
-import { clearEndLevelParameters, readLevel, readLevelObjects, type LevelData } from './level.ts';
+import { LEGACY_MARKER, type WaysOn } from './legacy.ts';
+import { readLevel, readLevelObjects, setEndLevelParameters, type LevelData } from './level.ts';
 import { parseTR2Script } from './tombpc.ts';
 import type { BaseGame } from './basegame.ts';
 import type { GameConditions } from './weather.ts';
 import type { MappedFile } from './types.ts';
 import { SNOW_SEVERITY } from './weatherlook.ts';
+import { carryWithoutModels } from './carried.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
@@ -405,6 +406,7 @@ export function applyLevelRules(
     release: number | null,
     base: BaseGame,
     conditions: GameConditions | null,
+    ways: WaysOn = {},
 ): LevelRules {
     const prefix = `games/${modDir}/`;
     const notes: string[] = [];
@@ -434,7 +436,7 @@ export function applyLevelRules(
     }
     for (const key of numbers.keys()) names.add(key);
 
-    // The level files, read once; end-level parameters are cleared as they go.
+    // The level files, read once; end-level parameters are set as they go.
     const data = new Map<string, LevelData>();
     const levelFiles = new Map<string, MappedFile>();
     let cleared = 0;
@@ -447,10 +449,11 @@ export function applyLevelRules(
         // TRX 1.11: an end-level trigger's parameter names the next level.
         if (applies(11)) {
             const copy = file.data.slice();
-            const n = clearEndLevelParameters(copy, level);
+            const way = ways[levelKey(file.path)];
+            const n = setEndLevelParameters(copy, level, way === undefined ? 0 : way + 1);
             if (n > 0) {
                 file.data = copy;
-                cleared += n;
+                if (way === undefined) cleared += n;
             }
         }
     }
@@ -484,6 +487,11 @@ export function applyLevelRules(
     if (gameVersion === 3) tr3Rules(s, applies, levels, base.lostArtifact, conditions);
     else if (gameVersion === 2) tr2Rules(s, applies, levels);
     else tr1Rules(s, applies);
+    // Last, as it moves what follows in the level files.
+    const carries = classic && gameVersion === 3 ? carryWithoutModels(levels, levelFiles, files.find((f) => f.path === prefix + 'gameflow.json5')) : 0;
+    if (carries > 0) {
+        notes.push(`Let Lara have what ${carries} level${carries === 1 ? ' has' : 's have'} no model of for the inventory, as the original engine did.`);
+    }
 
     const out = files.slice();
 

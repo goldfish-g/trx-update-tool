@@ -1,5 +1,6 @@
 import { STATS_BACKGROUND } from './objects.ts';
-import { readThingName } from './oldtext.ts';
+import { readText } from './oldtext.ts';
+import { ownWords } from './programtexts.ts';
 import type { Conditions, ScriptInfo } from './types.ts';
 
 const GFE = {
@@ -94,15 +95,15 @@ const TR3_INV_KEYS: string[] = [
     'desert_eagle_item',      // 2
     'uzis_item',              // 3
     'harpoon_gun_item',       // 4
-    'm16_item',               // 5, the MP5
+    'mp5_item',               // 5
     'rocket_gun_item',        // 6
     'grenade_gun_item',       // 7
     'pistols_ammo_item',      // 8
     'shotgun_ammo_item',      // 9
-    'autos_ammo_item',        // 10
+    'desert_eagle_ammo_item', // 10
     'uzis_ammo_item',         // 11
     'harpoon_gun_ammo_item',  // 12
-    'm16_ammo_item',          // 13
+    'mp5_ammo_item',          // 13
     'rocket_ammo_item',       // 14
     'grenade_ammo_item',      // 15
     'flare_item',             // 16
@@ -129,6 +130,9 @@ const NAMED_THINGS: string[] = [
 
 /** How many texts of the PC program stand before those lists. */
 const NUM_PC_STRINGS = 41;
+
+/** The track the original programs play under the statistics of a level, which no script names. */
+const STATS_TRACK: Record<number, number> = { 2: 41, 3: 14 };
 
 /**
  * The room the original programs have for the rewards for secrets, one place for each
@@ -219,24 +223,27 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         const scriptBase = scriptPos;
 
         // Behind the sequences come the demos and the program's own texts.
-        function readThingNames(): Record<string, string>[] {
+        function readTexts(): Pick<ScriptInfo, 'thingNames' | 'words'> {
             const names: Record<string, string>[] = filenames.map(() => ({}));
+            const words = new Map<string, string>();
             try {
                 const texts = scriptBase + scriptSize + numDemos * 2;
-                let pos = readBlock(texts + 2, view.getUint16(texts, true)).end;
-                pos = readBlock(pos, NUM_PC_STRINGS).end;
+                const game = readBlock(texts + 2, view.getUint16(texts, true));
+                const pc = readBlock(game.end, NUM_PC_STRINGS);
+                let pos = pc.end;
                 const lists = NAMED_THINGS.map(() => {
                     const list = readBlock(pos, numLevels);
                     pos = list.end;
                     return list.strings;
                 });
-                if (pos > data.length) return names;
+                if (pos > data.length) return { thingNames: names, words };
+                ownWords(game.strings, pc.strings, gameVersion).forEach((word, path) => words.set(path, word));
                 lists.forEach((list, thing) => list.forEach((text, level) => {
-                    const name = readThingName(text);
+                    const name = readText(text);
                     if (name !== null) names[level][NAMED_THINGS[thing]] = name;
                 }));
             } catch { /* a script that ends early names nothing */ }
-            return names;
+            return { thingNames: names, words };
         }
 
         function readOpcodes(seqIdx: number): Opcode[] {
@@ -261,6 +268,10 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         const cutsceneTracks: number[] = [];
         for (let i = 0; i < numCutscenes; i++) cutsceneTracks.push(-1);
 
+        // The picture shows while the level itself loads, after any film, and
+        // stays the one for the levels behind it whose sequences name none.
+        let loadingPicture = -1;
+
         function translateSequence(ops: Opcode[]): TranslatedSequence {
             const pre: Record<string, unknown>[] = [];
             const post: Record<string, unknown>[] = [];
@@ -284,6 +295,15 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
 
                 case GFE.START_LEVEL:
                     seenLevel = true;
+                    // The program of Tomb Raider II has no use for one. It goes by its name
+                    // in the script until titlepictures.ts finds it.
+                    if (gameVersion === 3 && pictureBlock.strings[loadingPicture]) {
+                        pre.push({ type: 'loading_screen', path: pictureBlock.strings[loadingPicture], fade_in_time: 1, fade_out_time: 1 });
+                    }
+                    break;
+
+                case GFE.LOADING_PIC:
+                    loadingPicture = arg;
                     break;
 
                 case GFE.PLAY_FMV:
@@ -296,7 +316,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
                     break;
 
                 case GFE.LEVEL_COMPLETE:
-                    post.push({ type: 'play_music', music_track: 41 });
+                    post.push({ type: 'play_music', music_track: STATS_TRACK[gameVersion] });
                     post.push({ type: 'level_stats' });
                     post.push({ type: 'level_complete' });
                     break;
@@ -426,8 +446,10 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             seq = level + 2;
         }
 
-        // The first sequence is that of the program's start.
-        const titleFmvs = readOpcodes(0).filter(({ op }) => op === GFE.PLAY_FMV).map(({ arg }) => arg);
+        // The first sequence is that of the program's start: its films, and with
+        // some builders a scene (TRCustoms 2224).
+        const titleEvents = translateSequence(readOpcodes(0)).sequence
+            .filter(({ type }) => type === 'play_fmv' || type === 'play_cutscene');
 
         for (let seq = 0; seq <= numLevels; seq++) {
             if (seq === numLevels
@@ -451,14 +473,14 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         return {
             filenames: filenames,
             levelTitles: levelTitles,
-            thingNames: readThingNames(),
+            ...readTexts(),
             newGame: [...playedBy.keys()],
             musicTracks: musicTracks,
             sequences: sequences,
             titleSoundId: titleSoundId,
             titleFiles: titlesBlock.strings,
             fmvFiles: fmvBlock.strings,
-            titleFmvs: titleFmvs,
+            titleEvents: titleEvents,
             cutsceneFiles: cutsceneBlock.strings,
             cutsceneTracks: cutsceneTracks,
             conditions: conditions,
