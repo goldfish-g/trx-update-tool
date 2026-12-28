@@ -44,6 +44,7 @@ import { keepOwnPresets, keepStartingSettings, wearPickedOutfit } from './settin
 import { settleSingleLevels } from './singlelevels.ts';
 import { keepStartPicture } from './startpicture.ts';
 import { carryEngineStrings, settleTranslations } from './strings.ts';
+import { keepTitlePictures } from './titlepictures.ts';
 import type { MappedFile } from './types.ts';
 import { keepViewDistance } from './viewdistance.ts';
 import { gameConditions, keepWeather } from './weather.ts';
@@ -119,6 +120,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...presets.notes);
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
     notes.push(...await keepStartPicture(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...await keepTitlePictures(data.files, options.modDir, options.gameVersion, options.upload));
     const pictures = await keepOwnPictures(data.files, options.modDir);
     data.files = pictures.files;
     notes.push(...pictures.notes);
