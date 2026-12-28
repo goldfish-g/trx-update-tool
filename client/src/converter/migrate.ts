@@ -43,6 +43,7 @@ import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
 import { nameAsProgram } from './programnames.ts';
+import { countSecretsAsProgram } from './secretcounts.ts';
 import { keepOwnPresets, keepStartingSettings, keepWhatFollowsScenes, wearPickedOutfit } from './settings.ts';
 import { settleSingleLevels } from './singlelevels.ts';
 import { keepStartPicture } from './startpicture.ts';
@@ -141,6 +142,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     if (madeForOriginal(options.upload)) notes.push(...nameTracks(data.files, options.modDir));
     const ending = closeAfterLastLevel(data.files, options.modDir, options.gameVersion, options.upload, base.gameScript, ways);
     notes.push(...ending.notes);
+    notes.push(...countSecretsAsProgram(data.files, options.modDir, options.gameVersion, options.upload, base.gameScript));
     const needs: BaseNeed[] = [];
     notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs, ways, last: ending.last }));
     notes.push(...keepWhatFollowsScenes(data.files, options.modDir, options.gameVersion));

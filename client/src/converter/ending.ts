@@ -44,6 +44,16 @@ type Step = { name: string; place: number; ends: boolean };
 
 const endsGame = (events: unknown[]): boolean => events.some((event) => isObject(event) && GAME_ENDS.has(event.type));
 
+/** Puts more at the end of the game's script. One of its own replaces the shipped one, so a new one starts with the shipped set-up. */
+export function addToGameScript(files: MappedFile[], modDir: string, gameScript: string, text: string): void {
+    const path = `games/${modDir}/scripts/_game.lua`;
+    const own = files.find((f) => f.path === path);
+    const before = own ? new TextDecoder().decode(own.data) : gameScript;
+    const data = new TextEncoder().encode(before.replace(/\n*$/, '\n') + text);
+    if (own) own.data = data;
+    else files.push({ path, data });
+}
+
 export type Ending = {
     notes: string[];
     /** The place in the list of the last level the player comes to. */
@@ -162,14 +172,7 @@ export function closeAfterLastLevel(
         'end',
         '',
     ].join('\n');
-    const path = prefix + 'scripts/_game.lua';
-    const own = files.find((f) => f.path === path);
-    // A game script of the game's own replaces the shipped one, so a new one
-    // starts with the shipped set-up.
-    const before = own ? new TextDecoder().decode(own.data) : gameScript;
-    const data = new TextEncoder().encode(before.replace(/\n*$/, '\n') + text);
-    if (own) own.data = data;
-    else files.push({ path, data });
+    addToGameScript(files, modDir, gameScript, text);
     const scene = closing[0] === order[sceneAt];
     return { notes: [`Closes after ${scene ? closing[0].name : 'the last level it brings'}, as on a PC: ${scene ? 'that level ends with a scene' : 'its list goes on to a level'} its author did not send.`], last: closing[0].place };
 }
