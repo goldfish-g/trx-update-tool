@@ -74,6 +74,15 @@ export function madeForOriginal(upload: readonly MappedFile[]): boolean {
     return !upload.some((file) => TRX_GAME_FLOW.test(file.path));
 }
 
+/**
+ * Whether a Tomb Raider II game comes with a TR2Main of 0.8.2 or later, which
+ * starts with a light and a view distance of its own. The builds before start
+ * as the original program does.
+ */
+export function hasNewerTR2Main(upload: readonly MappedFile[]): boolean {
+    return upload.some((file) => /(?:^|[\\/])tr2main\.dll$/i.test(file.path) && names(file, 'LightingMode'));
+}
+
 /** The engines' own executables, which a launcher such as PLAY.exe may sit beside. */
 const ENGINE_EXE = /(?:^|\/)(?:trx|tr[123]x|tomb[123]main)\.exe$/i;
 

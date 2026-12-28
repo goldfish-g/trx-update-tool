@@ -154,14 +154,15 @@ export async function keepOwnPresets(files: MappedFile[], modDir: string): Promi
     return { notes: [`Kept the ${kept} settings presets the game came with, which it made its own, in place of TRX's.`], names };
 }
 
-/** Adds settings for a game's players to start from, but for those the game came with. */
-export function addStartingSettings(files: MappedFile[], modDir: string, group: string, settings: AnyObj): void {
+/** Adds settings for a game's players to start from, but for those the game came with. Returns whether any was added. */
+export function addStartingSettings(files: MappedFile[], modDir: string, group: string, settings: AnyObj): boolean {
     const path = `games/${modDir}/${STARTING_SETTINGS}`;
     const file = files.find((f) => f.path === path);
     const own = file ? parseJSON5(new TextDecoder().decode(file.data)) as AnyObj : {};
     const missing = Object.entries(settings).filter(([key]) => own[key] === undefined && own[`${group}.${key}`] === undefined);
-    if (missing.length === 0) return;
+    if (missing.length === 0) return false;
     const data = new TextEncoder().encode(JSON.stringify({ ...own, ...Object.fromEntries(missing) }, null, 2));
     if (file) file.data = data;
     else files.push({ path, data });
+    return true;
 }
