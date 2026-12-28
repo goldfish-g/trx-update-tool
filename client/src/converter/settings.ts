@@ -26,7 +26,7 @@
 // keeps the whole set as it was, in games/<mod>/presets/.
 
 import { getCfgFile } from '../templates/index.ts';
-import { isTouchSetting, renameSettingKeys } from './datafiles.ts';
+import { hideBars, isTouchSetting, renameBars, renameSettingKeys } from './datafiles.ts';
 import { parseJSON5 } from './json5.ts';
 import { isStock } from './stock.ts';
 import type { MappedFile } from './types.ts';
@@ -88,6 +88,9 @@ export function startingSettings(text: string): AnyObj | null {
         kept[key] = value;
     }
     renameSettingKeys(kept);
+    // TRX 1.2 and later note the version of their settings; -1 is a file they made anew.
+    if (!settings.config_version) renameBars(kept);
+    hideBars(kept);
     return Object.keys(kept).length > 0 ? kept : null;
 }
 
