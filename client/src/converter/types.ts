@@ -33,6 +33,10 @@ export type ScriptInfo = {
     /** The numbers of the levels "New Game" goes through, as they come. */
     newGame: number[];
     musicTracks: number[];
+    /** How many secrets a level has where its sequence says so (NUM_SECRETS). */
+    secrets: (number | null)[];
+    /** How many levels the program counts at the end, from the first one: all but those of the demos. */
+    counted: number;
     sequences: (Record<string, unknown>[] | null)[];
     titleSoundId: number;
     // The title screen's files: its level, then its pictures.

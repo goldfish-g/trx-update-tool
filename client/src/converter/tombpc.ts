@@ -426,6 +426,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         }
 
         const musicTracks: number[] = [];
+        const secrets: (number | null)[] = filenames.map(() => null);
         const sequences: (Record<string, unknown>[] | null)[] = [];
         for (let i = 0; i < numLevels; i++) {
             musicTracks.push(-1);
@@ -467,6 +468,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             followConditions(ops);
             if (idx >= numLevels) continue;
             musicTracks[idx] = result.music_track;
+            secrets[idx] = ops.findLast(({ op }) => op === GFE.NUM_SECRETS)?.arg ?? null;
             sequences[idx] = result.sequence;
         }
 
@@ -476,6 +478,8 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
             ...readTexts(),
             newGame: [...playedBy.keys()],
             musicTracks: musicTracks,
+            secrets,
+            counted: numLevels - numDemos,
             sequences: sequences,
             titleSoundId: titleSoundId,
             titleFiles: titlesBlock.strings,
