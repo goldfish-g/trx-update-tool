@@ -63,7 +63,8 @@ export function textHash(text: string): string {
     return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function setPath(doc: AnyObj, path: string, text: string): void {
+/** Gives a string a text, by its path. */
+export function setPath(doc: AnyObj, path: string, text: string): void {
     const keys = path.split('/');
     let node = doc;
     for (const key of keys.slice(0, -1)) {

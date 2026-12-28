@@ -6,6 +6,8 @@ import { readLevel, remapMusicTriggers } from './level.ts';
 import { getTemplate, getTemplateFiles, getCfgFile } from '../templates/index.ts';
 import { cfgGameflow, dressClassicGame, translateLegacy } from './legacy.ts';
 import { currentInjectionName, originalCutscene } from './stock.ts';
+import { LANGUAGES } from './programtexts.ts';
+import { setPath } from './strings.ts';
 import { BASE_INJECTIONS } from '../templates/base/index.ts';
 import sceneDivingSuit from './lua/scenes/diving_suit.lua?raw';
 import sceneDrinkCan from './lua/scenes/drink_can.lua?raw';
@@ -539,7 +541,7 @@ async function buildGameflow(
                 const gfPath = modPrefix + 'gameflow.json5';
                 result.push({ path: gfPath, data: gfData });
 
-                const strFiles = generateStrings(modDir, templateMod, levelTexts);
+                const strFiles = generateStrings(modDir, templateMod, levelTexts, scriptInfo.words);
                 result.push(...outfitFiles, ...strFiles);
 
                 // tomb2.exe played the file Music_GetRealTrack gave for the
@@ -691,6 +693,7 @@ function generateStrings(
     modDir: string,
     templateMod: string,
     levels: LevelTexts[],
+    words: ReadonlyMap<string, string> = new Map(),
 ): MappedFile[] {
     const files: MappedFile[] = [];
     try {
@@ -701,11 +704,21 @@ function generateStrings(
                 const tplStrText = getTemplate(templateMod, entries[i]);
                 const strObj = parseJSON5(tplStrText) as AnyObj;
                 strObj.levels = levels;
+                words.forEach((word, path) => setPath(strObj, path, word));
                 const strJson = JSON.stringify(strObj, null, 4);
                 const strData = new TextEncoder().encode(strJson);
                 const strPath = 'games/' + modDir + '/' + entries[i];
                 files.push({ path: strPath, data: strData });
             }
+        }
+        // TRX reads its own words in a player's language after the game's first file, so
+        // these have to stand in a file for each of them.
+        for (const language of words.size > 0 ? LANGUAGES : []) {
+            const path = `games/${modDir}/strings-${language}.json5`;
+            if (files.some((file) => file.path === path)) continue;
+            const strObj: AnyObj = {};
+            words.forEach((word, place) => setPath(strObj, place, word));
+            files.push({ path, data: new TextEncoder().encode(JSON.stringify(strObj, null, 4)) });
         }
     } catch { /* ignore */ }
     return files;

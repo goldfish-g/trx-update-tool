@@ -1,5 +1,6 @@
 import { STATS_BACKGROUND } from './objects.ts';
-import { readThingName } from './oldtext.ts';
+import { readText } from './oldtext.ts';
+import { ownWords } from './programtexts.ts';
 import type { Conditions, ScriptInfo } from './types.ts';
 
 const GFE = {
@@ -219,24 +220,27 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         const scriptBase = scriptPos;
 
         // Behind the sequences come the demos and the program's own texts.
-        function readThingNames(): Record<string, string>[] {
+        function readTexts(): Pick<ScriptInfo, 'thingNames' | 'words'> {
             const names: Record<string, string>[] = filenames.map(() => ({}));
+            const words = new Map<string, string>();
             try {
                 const texts = scriptBase + scriptSize + numDemos * 2;
-                let pos = readBlock(texts + 2, view.getUint16(texts, true)).end;
-                pos = readBlock(pos, NUM_PC_STRINGS).end;
+                const game = readBlock(texts + 2, view.getUint16(texts, true));
+                const pc = readBlock(game.end, NUM_PC_STRINGS);
+                let pos = pc.end;
                 const lists = NAMED_THINGS.map(() => {
                     const list = readBlock(pos, numLevels);
                     pos = list.end;
                     return list.strings;
                 });
-                if (pos > data.length) return names;
+                if (pos > data.length) return { thingNames: names, words };
+                ownWords(game.strings, pc.strings, gameVersion).forEach((word, path) => words.set(path, word));
                 lists.forEach((list, thing) => list.forEach((text, level) => {
-                    const name = readThingName(text);
+                    const name = readText(text);
                     if (name !== null) names[level][NAMED_THINGS[thing]] = name;
                 }));
             } catch { /* a script that ends early names nothing */ }
-            return names;
+            return { thingNames: names, words };
         }
 
         function readOpcodes(seqIdx: number): Opcode[] {
@@ -451,7 +455,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
         return {
             filenames: filenames,
             levelTitles: levelTitles,
-            thingNames: readThingNames(),
+            ...readTexts(),
             newGame: [...playedBy.keys()],
             musicTracks: musicTracks,
             sequences: sequences,
