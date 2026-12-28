@@ -28,6 +28,7 @@
 import { getCfgFile } from '../templates/index.ts';
 import { isTouchSetting, renameSettingKeys } from './datafiles.ts';
 import { parseJSON5 } from './json5.ts';
+import { renewSettings } from './oldsettings.ts';
 import { isStock } from './stock.ts';
 import type { MappedFile } from './types.ts';
 
@@ -79,7 +80,7 @@ function parseSettings(text: string): AnyObj | null {
  * The settings a game's players start from, out of the settings file its
  * archive carried (kept at _meta/settings/), or null where it carried none.
  */
-export function startingSettings(text: string): AnyObj | null {
+export function startingSettings(text: string, gameVersion: number): AnyObj | null {
     const settings = parseSettings(text);
     if (settings === null) return null;
     const kept: AnyObj = {};
@@ -87,6 +88,7 @@ export function startingSettings(text: string): AnyObj | null {
         if (PERSONAL.has(key) || PERSONAL_PATTERN.test(key) || key in DEVICE) continue;
         kept[key] = value;
     }
+    renewSettings(kept, { gameVersion, text });
     renameSettingKeys(kept);
     return Object.keys(kept).length > 0 ? kept : null;
 }
@@ -105,7 +107,7 @@ export function keepStartingSettings(files: MappedFile[], modDir: string, gameVe
         const file = files.find((f) => f.path === `${prefix}_meta/settings/${name}`);
         if (!file) continue;
         const text = new TextDecoder().decode(file.data);
-        const settings = startingSettings(text);
+        const settings = startingSettings(text, gameVersion);
         if (settings === null) return [];
         for (const [path, value] of [[prefix + STARTING_SETTINGS, settings], [prefix + DEVICE_SETTINGS, deviceSettings(text)]] as const) {
             if (value === null) continue;
@@ -161,7 +163,7 @@ export function wearPickedOutfit(files: MappedFile[], modDir: string, gameVersio
  * games/<mod>/presets/ where any is not a copy of one TRX shipped. Returns
  * the notes and the game strings the presets are named by.
  */
-export async function keepOwnPresets(files: MappedFile[], modDir: string): Promise<{ notes: string[]; names: Set<string> }> {
+export async function keepOwnPresets(files: MappedFile[], modDir: string, gameVersion: number): Promise<{ notes: string[]; names: Set<string> }> {
     const prefix = `games/${modDir}/`;
     const names = new Set<string>();
     const presets = files.filter((f) => f.path.startsWith(`${prefix}_meta/presets/`));
@@ -181,6 +183,7 @@ export async function keepOwnPresets(files: MappedFile[], modDir: string): Promi
         if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) continue;
         const data = doc as AnyObj;
         if (typeof data.name_gs !== 'string' || typeof data.config !== 'object' || data.config === null) continue;
+        renewSettings(data.config, { gameVersion, text: null });
         renameSettingKeys(data.config);
         // Applying a preset never takes the touch controls away (datafiles.ts).
         for (const key of Object.keys(data.config)) if (isTouchSetting(key)) delete data.config[key];

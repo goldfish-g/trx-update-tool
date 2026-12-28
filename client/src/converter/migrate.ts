@@ -113,7 +113,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...keepWeather(data.files, options.modDir, conditions));
     notes.push(...keepAuthorSettings(data.files, options.modDir, options.gameVersion, options.upload));
-    const presets = await keepOwnPresets(data.files, options.modDir);
+    const presets = await keepOwnPresets(data.files, options.modDir, options.gameVersion);
     notes.push(...presets.notes);
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
     const pictures = await keepOwnPictures(data.files, options.modDir);
