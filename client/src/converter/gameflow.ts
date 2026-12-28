@@ -410,7 +410,6 @@ async function buildGameflow(
                     fmvIds[i] = gameflow.fmvs.length;
                     gameflow.fmvs.push({ path: base });
                 }
-                gameflow.title.sequence.unshift(...renumber(scriptInfo.titleFmvs.map((id) => ({ type: 'play_fmv', fmv_id: id }))));
                 const cutsceneIds: Record<number, number> = {};
                 gameflow.cutscenes = [];
                 for (let i = 0; i < scriptInfo.cutsceneFiles.length; i++) {
@@ -433,6 +432,7 @@ async function buildGameflow(
                         injections: cutsceneInjections(scene, gameVersion),
                     });
                 }
+                gameflow.title.sequence.unshift(...renumber(scriptInfo.titleEvents));
                 function renumber(sequence: AnyObj[]): AnyObj[] {
                     const out: AnyObj[] = [];
                     for (let i = 0; i < sequence.length; i++) {

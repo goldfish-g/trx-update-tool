@@ -36,8 +36,8 @@ export type ScriptInfo = {
     // The title screen's files: its level, then its pictures.
     titleFiles: string[];
     fmvFiles: string[];
-    /** The films of fmvFiles that play when the program starts, before the title. */
-    titleFmvs: number[];
+    /** What plays when the program starts, before the title: films and scenes. */
+    titleEvents: Record<string, unknown>[];
     cutsceneFiles: string[];
     // The music each cutscene plays, from the track set just before it.
     cutsceneTracks: number[];
