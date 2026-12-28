@@ -15,7 +15,7 @@
 
 import { madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
-import { addPicture, besideProgram, buildersOwn, picturesShown } from './programpictures.ts';
+import { addPicture, besideProgram, buildersOwn, fileName, picturesShown } from './programpictures.ts';
 import { addStartingSettings } from './settings.ts';
 import { parseTR2Script } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
@@ -71,7 +71,10 @@ export async function keepTitlePictures(files: MappedFile[], modDir: string, gam
         notes.push('Shows its own picture behind the title menu.');
     }
 
-    // The script's own names for them stand in the game flow until here.
+    // The script's own names for them stand in the game flow until here, those
+    // in data\ cut down to the file (datafiles.ts).
+    const said = (script?.sequences ?? []).flatMap((sequence) => (sequence ?? []) as AnyObj[]).filter(({ type }) => type === 'loading_screen').map(({ path }) => String(path));
+    const asSaid = (name: string): string => said.find((path) => path === name || fileName(path) === name) ?? name;
     const pictures = new Map<string, string | null>();
     let levels = 0;
     for (const level of script && Array.isArray(flow.levels) ? flow.levels as AnyObj[] : []) {
@@ -83,7 +86,7 @@ export async function keepTitlePictures(files: MappedFile[], modDir: string, gam
                 continue;
             }
             if (!pictures.has(event.path)) {
-                const own = await buildersOwn(named(event.path), ORIGINAL_LOADING_PICTURES);
+                const own = await buildersOwn(named(asSaid(event.path)), ORIGINAL_LOADING_PICTURES);
                 pictures.set(event.path, own.length > 0 ? addPicture(files, modDir, own) : null);
             }
             const path = pictures.get(event.path);
