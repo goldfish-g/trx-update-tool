@@ -94,15 +94,15 @@ const TR3_INV_KEYS: string[] = [
     'desert_eagle_item',      // 2
     'uzis_item',              // 3
     'harpoon_gun_item',       // 4
-    'm16_item',               // 5, the MP5
+    'mp5_item',               // 5
     'rocket_gun_item',        // 6
     'grenade_gun_item',       // 7
     'pistols_ammo_item',      // 8
     'shotgun_ammo_item',      // 9
-    'autos_ammo_item',        // 10
+    'desert_eagle_ammo_item', // 10
     'uzis_ammo_item',         // 11
     'harpoon_gun_ammo_item',  // 12
-    'm16_ammo_item',          // 13
+    'mp5_ammo_item',          // 13
     'rocket_ammo_item',       // 14
     'grenade_ammo_item',      // 15
     'flare_item',             // 16
