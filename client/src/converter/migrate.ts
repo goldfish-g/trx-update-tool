@@ -14,6 +14,7 @@
 import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
 import { keepPlainColours } from './colours.ts';
+import { madeForOriginal } from './engine.ts';
 import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
 import { addMissingFrames } from './frames.ts';
@@ -22,6 +23,7 @@ import { keepLighting } from './lighting.ts';
 import { blackenSkies } from './sky.ts';
 import { keepLaraLooks } from './laralook.ts';
 import { keepLaraMoves } from './laramoves.ts';
+import { keepSpecialMoves } from './specialmoves.ts';
 import { showLara } from './larashown.ts';
 import { settleSoundTables } from './soundtable.ts';
 import { endSunsets } from './sunset.ts';
@@ -67,9 +69,13 @@ export type MigrationOptions = {
 export async function migrateToCurrentTRX(files: MappedFile[], options: MigrationOptions): Promise<MigrationResult> {
     const notes: string[] = [];
     const legacy = files.find((f) => f.path === `games/${options.modDir}/${LEGACY_MARKER}`);
+    // Whether it was made for an engine before TRX.
+    let beforeTRX = false;
     if (legacy) {
         try {
-            notes.push(...(JSON.parse(new TextDecoder().decode(legacy.data)).notes ?? []));
+            const marker = JSON.parse(new TextDecoder().decode(legacy.data)) as { release?: number; notes?: string[] };
+            beforeTRX = marker.release === undefined;
+            notes.push(...(marker.notes ?? []));
         } catch {
             // The notes are only for the person converting.
         }
@@ -128,6 +134,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...showLara(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...await keepLaraMoves(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...keepLaraLooks(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...await keepSpecialMoves(data.files, options.modDir, options.gameVersion, madeForOriginal(options.upload) || beforeTRX));
     notes.push(...fitMeshEdits(data.files, options.modDir));
     notes.push(...addMissingFrames(data.files, options.modDir));
     notes.push(...settleSoundTables(data.files, options.modDir));

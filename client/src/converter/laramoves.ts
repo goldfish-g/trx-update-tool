@@ -161,8 +161,8 @@ function readMove(tables: Tables, index: number): Omit<Move, 'pictures'> {
     };
 }
 
-/** Lara's own animations in a Tomb Raider II or III level, or null where they are not the original's in number. */
-export function readLevelMoves(data: Uint8Array): { game: 2 | 3; moves: Move[] } | null {
+/** The animations of one of a Tomb Raider II or III level's objects that has Lara's joints, or null where the level has none or cannot be read. */
+export function readObjectMoves(data: Uint8Array, objectOf: (game: 2 | 3) => number): { game: 2 | 3; moves: Move[] } | null {
     try {
         const reader = new Reader(data);
         const version = reader.s32() >>> 0;
@@ -199,12 +199,11 @@ export function readLevelMoves(data: Uint8Array): { game: 2 | 3; moves: Move[] }
         for (let i = 0; i < objects.count; i++) {
             const start = view.getInt16(objects.at + i * 18 + 16, true);
             starts.push(start);
-            if (view.getInt32(objects.at + i * 18, true) === 0) first = start;
+            if (view.getInt32(objects.at + i * 18, true) === objectOf(game)) first = start;
         }
         if (first < 0) return null;
         const end = Math.min(all.count, ...starts.filter((start) => start > first));
         const count = end - first;
-        if (count < ORIGINAL_MOVES[game]!) return null;
         const tables: Tables = { view, moves: all.at, changes, ranges, commands, record: 32, first, count };
         const moves: Move[] = [];
         for (let i = 0; i < count; i++) {
@@ -248,6 +247,12 @@ export function readLevelMoves(data: Uint8Array): { game: 2 | 3; moves: Move[] }
     } catch {
         return null;
     }
+}
+
+/** Lara's own animations in a Tomb Raider II or III level, or null where they are not the original's in number. */
+export function readLevelMoves(data: Uint8Array): { game: 2 | 3; moves: Move[] } | null {
+    const level = readObjectMoves(data, () => 0);
+    return level && level.moves.length >= ORIGINAL_MOVES[level.game]! ? level : null;
 }
 
 const MAGIC_TRXI = 0x49585254;
@@ -463,7 +468,7 @@ export function looksSame(a: Move, b: Move): boolean {
 const shifts = (move: Move) => move.commands.filter(([kind]) => kind === 1 || kind === 2);
 
 /** Whether two animations move Lara the same way. Tools round, so a unit or two does not count. */
-function sameWay(a: Move, b: Move): boolean {
+export function sameWay(a: Move, b: Move): boolean {
     const [ours, theirs] = [shifts(a), shifts(b)];
     return [0, 1].every((i) => Math.abs(a.pace[i]! - b.pace[i]!) < 6554)
         && ours.length === theirs.length
@@ -685,7 +690,7 @@ async function trxMoves(game: 2 | 3): Promise<TrxMoves | null> {
     return readTrxMoves(Uint8Array.from(atob(LARA_ANIMATIONS), (c) => c.charCodeAt(0)));
 }
 
-type Holder = { path?: unknown; inherit_injections?: unknown; injections?: unknown };
+export type Holder = { path?: unknown; inherit_injections?: unknown; injections?: unknown };
 
 /**
  * Brings back the moves a builder gave Lara in a level made for the original
