@@ -16,6 +16,7 @@
 
 import { madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
+import { readLevel } from './level.ts';
 import { addPicture, besideProgram, buildersOwn, fileName, picturesShown } from './programpictures.ts';
 import { addStartingSettings } from './settings.ts';
 import { parseTR2Script } from './tombpc.ts';
@@ -57,6 +58,24 @@ export const ORIGINAL_LOADING_PICTURES = new Set([
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
 
+/**
+ * The picture as the program of Tomb Raider I shows it: in the colours of the title level, which
+ * it has loaded by then, the first of them always black. In the original both have the same. Three
+ * builders' white pictures come out almost black there (TRCustoms 3207, 3223, 3246), and one red
+ * instead of violet (3257).
+ */
+function inColoursOf(level: MappedFile | undefined, picture: MappedFile): MappedFile {
+    const items = level && readLevel(level.data)?.itemsEnd;
+    // A picture of 256 colours has them at its end, after this sign.
+    if (items === undefined || picture.data[picture.data.length - 769] !== 12) return picture;
+    const colours = level!.data.subarray(items + 32 * 256, items + 32 * 256 + 768);
+    if (colours.length < 768) return picture;
+    const data = picture.data.slice();
+    // The level has them in 64 steps each.
+    data.set(colours.map((part, i) => i < 3 ? 0 : part << 2), data.length - 768);
+    return { ...picture, data };
+}
+
 export async function keepTitlePictures(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): Promise<string[]> {
     const flowFile = files.find((f) => f.path === `games/${modDir}/gameflow.json5`);
     // A script is here only where the game flow was made from it.
@@ -75,7 +94,8 @@ export async function keepTitlePictures(files: MappedFile[], modDir: string, gam
     const shown = gameVersion === 1 ? picturesShown(beside, [TITLE_PATH_OF_ONE], '.pcx') : picturesShown(beside, TITLE_PATHS);
     const title = await buildersOwn(script ? named(script.titleFiles[1]) : shown, ORIGINAL_TITLES[gameVersion]!);
     if (title.length > 0) {
-        flow.main_menu_picture = addPicture(files, modDir, title);
+        const seen = gameVersion === 1 ? title.map(({ shape, file }) => ({ shape, file: inColoursOf(beside.get('data/title.phd'), file) })) : title;
+        flow.main_menu_picture = addPicture(files, modDir, seen);
         notes.push('Shows its own picture behind the title menu.');
     }
 

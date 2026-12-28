@@ -22,6 +22,8 @@ export type LevelData = {
     /** Where each sector's floor data starts. */
     sectorFloorData: number[];
     items: LevelItem[];
+    /** Where the items end. In Tomb Raider I the light map and the 256 colours follow. */
+    itemsEnd: number;
 };
 
 const TEXTURE_PAGE = 256 * 256;
@@ -186,7 +188,7 @@ export function readLevel(data: Uint8Array): LevelData | null {
             const flags = r.u16();
             items.push({ offset, objectId, room, x, y, z, angle, flags });
         }
-        return { gameVersion: game, floorDataOffset, floorDataCount, sectorFloorData, items };
+        return { gameVersion: game, floorDataOffset, floorDataCount, sectorFloorData, items, itemsEnd: r.at };
     } catch {
         return null;
     }
