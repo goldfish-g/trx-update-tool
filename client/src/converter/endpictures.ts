@@ -5,7 +5,11 @@
 // II shows data\credit01.pcx to credit09.pcx one after the other and then the
 // final statistics on black. TR2Main puts data\end.pcx behind those, and that
 // of Tomb Raider III begins with pix\theend.bmp and ends on pix\theend2.bmp.
-// A picture that is not there is passed over.
+// TR2Main passes over a picture that is not there. The program of Tomb Raider
+// III waits as long all the same, with the picture before the last it has
+// loaded on the screen: that of the level itself after "theend", and nothing at
+// all where it has loaded none. That of Tomb Raider II breaks off with an error,
+// but no game we know of comes to such an end.
 //
 // Many builders put their own in place of the original's. They show as they
 // do on a PC, in the same order and for the same time, and a tap or a key
@@ -16,9 +20,10 @@
 import { goesIntoTheOriginal } from './ending.ts';
 import { madeForOriginal, names } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
-import { addPicture, besideProgram, picturesRead } from './programpictures.ts';
+import { addPicture, besideProgram, fileName, picturesRead } from './programpictures.ts';
 import { blobId } from './stock.ts';
-import { tr2RealTrack } from './tombpc.ts';
+import { ORIGINAL_LOADING_PICTURES } from './titlepictures.ts';
+import { parseTR2Script, tr2RealTrack } from './tombpc.ts';
 import type { MappedFile } from './types.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -125,12 +130,44 @@ export async function keepEndPictures(files: MappedFile[], modDir: string, gameV
         return addPicture(files, modDir, builders);
     };
 
-    const pictures: AnyObj[] = [];
+    /** What the last level of III has on the screen while it loads. */
+    const levelPicture = async (): Promise<string | null> => {
+        const script = parseTR2Script(files.find((f) => f.path === `games/${modDir}/tombpc.dat`)!.data, 3);
+        const sequences = (script?.sequences ?? []).map((sequence) => (sequence ?? []) as AnyObj[]);
+        // A level that names none keeps the one before it.
+        const path = sequences.slice(0, sequences.findIndex((sequence) => sequence.some(({ type }) => type === 'total_stats')) + 1).flat().filter(({ type }) => type === 'loading_screen').at(-1)?.path as string | undefined;
+        const read = path === undefined ? undefined : picturesRead(beside, path.replace(/\\/g, '/').toLowerCase())[0];
+        if (read === undefined) return null;
+        // TRX has the original's by the same names.
+        return ORIGINAL_LOADING_PICTURES.has(await blobId(read.file.data)) ? fileName(read.file.path).replace(/\.[^.]*$/, '.webp') : addPicture(files, modDir, [read]);
+    };
+
+    // One entry for each picture and, in III, for those that are not there, which a tap passes over at once.
+    const pictures: { name: string | null; missing: number }[] = [];
+    const loaded: (string | null)[] = [gameVersion === 3 ? await levelPicture() : null];
     for (const path of program.pictures) {
         const name = await shown(path);
-        if (name !== null) pictures.push({ type: 'display_picture', credit: true, path: name, ...program.times });
+        const last = pictures.at(-1);
+        if (name !== null) {
+            loaded.push(name);
+            pictures.push({ name, missing: 0 });
+        } else if (gameVersion === 3 && last !== undefined && last.missing > 0) {
+            last.missing++;
+        } else if (gameVersion === 3) {
+            pictures.push({ name: loaded.at(-2) ?? null, missing: 1 });
+        }
     }
+    const { fade_in_time, display_time, fade_out_time } = program.times;
+    const events = pictures.map(({ name, missing }): AnyObj => ({
+        type: 'display_picture',
+        credit: true,
+        ...(name !== null && { path: name }),
+        ...program.times,
+        display_time: display_time + Math.max(missing - 1, 0) * (fade_in_time + display_time + fade_out_time),
+    }));
     let behind = program.behind === undefined ? null : await shown(program.behind);
+    // The statistics of III come over what is on the screen.
+    if (behind === null && gameVersion === 3) behind = pictures.at(-1)!.name;
     if (behind === null) {
         behind = BLACK;
         const path = `games/${modDir}/images/${BLACK}`;
@@ -139,7 +176,7 @@ export async function keepEndPictures(files: MappedFile[], modDir: string, gameV
     for (const level of ends) {
         level.sequence = (level.sequence as AnyObj[]).flatMap((event) => (event.type !== 'total_stats' ? [event] : [
             { type: 'play_music', music_track: program.track },
-            ...pictures,
+            ...events,
             ...(program.black === undefined ? [] : [{ type: 'display_picture', credit: true, fade_in_time: 0, display_time: program.black, fade_out_time: 0 }]),
             { ...event, background_path: behind },
         ]));
