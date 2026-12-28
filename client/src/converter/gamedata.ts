@@ -168,7 +168,7 @@ function parseTar(data: Uint8Array): MappedFile[] {
     return entries;
 }
 
-function detectRoot(entries: MappedFile[]): string {
+function detectRoot(entries: readonly MappedFile[]): string {
     const candidates: Record<string, number> = {};
     for (let i = 0; i < entries.length; i++) {
         const path = entries[i].path.replace(/\\/g, '/');
@@ -195,6 +195,11 @@ function detectRoot(entries: MappedFile[]): string {
     }
 
     return bestRoot;
+}
+
+/** The directory of an archive the game is in, with its slash: beside its program, or where the files for it are laid out. */
+export function archiveRoot(entries: readonly MappedFile[]): string {
+    return laidOutGame(entries)?.root ?? detectRoot(entries);
 }
 
 /** What the whole archive holds, which decides where some of its files go. */
@@ -349,7 +354,7 @@ function relativePath(rawPath: string, root: string): string {
  * (tr1-level, tr3-level): the one holding the most levels. Its root is the
  * directory above games/, where the engine's cfg/ is.
  */
-export function laidOutGame(entries: MappedFile[]): { root: string; dir: string } | null {
+export function laidOutGame(entries: readonly MappedFile[]): { root: string; dir: string } | null {
     const games = new Map<string, { root: string; dir: string; levels: number }>();
     for (const entry of entries) {
         const m = /^(.*?)games\/([^/]+)\/gameflow\.json5$/i.exec(entry.path.replace(/\\/g, '/'));
@@ -383,7 +388,7 @@ function inOwnLetters(data: Uint8Array): boolean {
 
 function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
     const game = laidOutGame(entries);
-    const root = game?.root ?? detectRoot(entries);
+    const root = archiveRoot(entries);
     // Tomb Raider III Community Edition plays The Lost Artifact from datag/
     // and pixg/, in place of data/ and pix/. A game laid out that way is the
     // expansion, and those are its files.

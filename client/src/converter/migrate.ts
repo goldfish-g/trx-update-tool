@@ -9,7 +9,8 @@
 // solid one with empty spots is painted whole (paintfaces.ts), a plain one keeps
 // its colour (colours.ts), an animation without a frame gets one (frames.ts), and
 // no sunset falls that the script does not turn on (sunset.ts). Lara is never
-// invisible (larashown.ts).
+// invisible (larashown.ts). The picture a builder put before the title is shown there
+// (startpicture.ts).
 
 import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
@@ -41,6 +42,7 @@ import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
 import { keepOwnPresets, keepStartingSettings, wearPickedOutfit } from './settings.ts';
 import { settleSingleLevels } from './singlelevels.ts';
+import { keepStartPicture } from './startpicture.ts';
 import { carryEngineStrings, settleTranslations } from './strings.ts';
 import type { MappedFile } from './types.ts';
 import { keepViewDistance } from './viewdistance.ts';
@@ -116,6 +118,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     const presets = await keepOwnPresets(data.files, options.modDir);
     notes.push(...presets.notes);
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
+    notes.push(...await keepStartPicture(data.files, options.modDir, options.gameVersion, options.upload));
     const pictures = await keepOwnPictures(data.files, options.modDir);
     data.files = pictures.files;
     notes.push(...pictures.notes);
