@@ -1,8 +1,9 @@
 // The pictures of the builder's own behind the title menu and while a level
 // loads.
 //
-// The program of Tomb Raider II shows data\title.pcx behind its title menu,
-// that of Tomb Raider III the second of the title's files in its script. TRX
+// The program of Tomb Raider I shows data\titleh.pcx behind its title menu,
+// that of Tomb Raider II data\title.pcx, and that of Tomb Raider III the
+// second of the title's files in its script. TRX
 // has those of the original games, larger and for every shape of screen, and
 // shows them for every game that names no other. So a builder's picture is
 // named in the game flow, and an original left as it came is not.
@@ -15,6 +16,7 @@
 
 import { madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
+import { readLevel } from './level.ts';
 import { addPicture, besideProgram, buildersOwn, fileName, picturesShown } from './programpictures.ts';
 import { addStartingSettings } from './settings.ts';
 import { parseTR2Script } from './tombpc.ts';
@@ -22,9 +24,15 @@ import type { MappedFile } from './types.ts';
 
 /** What the program of Tomb Raider II, and that of the Golden Mask, shows behind its title menu. */
 const TITLE_PATHS = ['data/title.pcx', 'data/titleg.pcx'];
+/** The same for Tomb Raider I, whose program adds the ending. */
+const TITLE_PATH_OF_ONE = 'data/titleh';
 
 /** The title pictures of each original game, by the ids of their contents. Another game's is the builder's choice. */
 export const ORIGINAL_TITLES: Record<number, Set<string>> = {
+    1: new Set([
+        // As the discs have it, and as a builder saved it again.
+        'e0274dbcd4d7005c', '0d0fd91dd8e97aee',
+    ]),
     2: new Set([
         // In Europe and in America, each as the discs and as TR2Main have it.
         '5c254331c0317f81', '50e08740f89de7ee', 'e550d258b999f44c', 'e254c6ba958efab4', '2b494ac5f4a44b19',
@@ -50,12 +58,30 @@ export const ORIGINAL_LOADING_PICTURES = new Set([
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
 
+/**
+ * The picture as the program of Tomb Raider I shows it: in the colours of the title level, which
+ * it has loaded by then, the first of them always black. In the original both have the same. Three
+ * builders' white pictures come out almost black there (TRCustoms 3207, 3223, 3246), and one red
+ * instead of violet (3257).
+ */
+function inColoursOf(level: MappedFile | undefined, picture: MappedFile): MappedFile {
+    const items = level && readLevel(level.data)?.itemsEnd;
+    // A picture of 256 colours has them at its end, after this sign.
+    if (items === undefined || picture.data[picture.data.length - 769] !== 12) return picture;
+    const colours = level!.data.subarray(items + 32 * 256, items + 32 * 256 + 768);
+    if (colours.length < 768) return picture;
+    const data = picture.data.slice();
+    // The level has them in 64 steps each.
+    data.set(colours.map((part, i) => i < 3 ? 0 : part << 2), data.length - 768);
+    return { ...picture, data };
+}
+
 export async function keepTitlePictures(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): Promise<string[]> {
     const flowFile = files.find((f) => f.path === `games/${modDir}/gameflow.json5`);
     // A script is here only where the game flow was made from it.
     const tombpc = files.find((f) => f.path === `games/${modDir}/tombpc.dat`);
     const script = gameVersion === 3 && tombpc ? parseTR2Script(tombpc.data, 3) : null;
-    if (flowFile === undefined || (gameVersion === 3 ? script === null : gameVersion !== 2 || !madeForOriginal(upload))) return [];
+    if (flowFile === undefined || (gameVersion === 3 ? script === null : !madeForOriginal(upload))) return [];
     const flow = parseJSON5(new TextDecoder().decode(flowFile.data)) as AnyObj;
     const beside = besideProgram(upload);
     const notes: string[] = [];
@@ -65,9 +91,11 @@ export async function keepTitlePictures(files: MappedFile[], modDir: string, gam
         const file = beside.get((path ?? '').replace(/\\/g, '/').toLowerCase());
         return file === undefined ? [] : [{ shape: null, file }];
     };
-    const title = await buildersOwn(script ? named(script.titleFiles[1]) : picturesShown(beside, TITLE_PATHS), ORIGINAL_TITLES[gameVersion]!);
+    const shown = gameVersion === 1 ? picturesShown(beside, [TITLE_PATH_OF_ONE], '.pcx') : picturesShown(beside, TITLE_PATHS);
+    const title = await buildersOwn(script ? named(script.titleFiles[1]) : shown, ORIGINAL_TITLES[gameVersion]!);
     if (title.length > 0) {
-        flow.main_menu_picture = addPicture(files, modDir, title);
+        const seen = gameVersion === 1 ? title.map(({ shape, file }) => ({ shape, file: inColoursOf(beside.get('data/title.phd'), file) })) : title;
+        flow.main_menu_picture = addPicture(files, modDir, seen);
         notes.push('Shows its own picture behind the title menu.');
     }
 

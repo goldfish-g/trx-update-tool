@@ -5,7 +5,8 @@
 // looks for other files first: one for the shape of the window (pix/16x9/),
 // that nearest to it where there are several, then one for all of them
 // (pix/), and only then the original's, as PNG, JPEG or BMP too. The program
-// of Tomb Raider III reads what its script names, or what it names itself.
+// of Tomb Raider III reads what its script names, or what it names itself, and
+// that of Tomb Raider I only the latter.
 //
 // Builders put pictures of their own in place of the original games'. Those
 // show as they do there; what the original games came with stays TRX's. Where
@@ -53,12 +54,15 @@ export function picturesRead(beside: ReadonlyMap<string, MappedFile>, path: stri
     return file === undefined ? [] : [{ shape: null, file }];
 }
 
-/** The same for the first of these paths that the program names and finds a picture for. */
-export function picturesShown(beside: ReadonlyMap<string, MappedFile>, paths: readonly string[]): Shown[] {
+/**
+ * The same for the first of these paths that the program names and finds a picture for. The
+ * program of Tomb Raider I names them without their ending.
+ */
+export function picturesShown(beside: ReadonlyMap<string, MappedFile>, paths: readonly string[], ending = ''): Shown[] {
     const programs = [...beside].filter(([path]) => /^[^/]+\.(?:exe|dll)$/.test(path)).map(([, file]) => file);
     for (const path of paths) {
         if (!programs.some((program) => names(program, path) || names(program, path.replace('/', '\\')))) continue;
-        const shown = picturesRead(beside, path);
+        const shown = picturesRead(beside, path + ending);
         if (shown.length > 0) return shown;
     }
     return [];
