@@ -145,6 +145,8 @@ const RENAMED_SETTINGS: Record<string, SettingRename> = {
     enable_vertex_snap: onOff('vertex_snap_mode', '320x240', 'disabled'),
     enable_responsive_mesh_tint: onOff('water_tint_mode', 'responsive', 'whole'),
     enable_braid: onOff('braid_status', 'on', 'off'),
+    enable_enemy_healthbar: onOff('enemy_healthbar_show_mode', 'always', 'never'),
+    enemy_healthbar_showing_mode: same('enemy_healthbar_show_mode'),
 };
 
 /**
@@ -165,13 +167,53 @@ export function renameSettingKeys(settings: AnyObj): number {
     return renamed;
 }
 
+/** The looks of the bars by the names they had before TRX 1.2, and what each is called since (TRX's config/priv.c up to 1.9). */
+const BAR_LOOKS: Record<string, string> = { tr1: 'tr1_pc', tr2: 'tr2_pc', tr3: 'tr3_pc', ps1: 'tr2_ps1' };
+/** The colors of the bars, the same way. What was green2 took the name of green, which is teal now. */
+const BAR_COLORS: Record<string, string> = {
+    gold: 'brown', green: 'teal', gold2: 'yellow', blue2: 'cyan', green2: 'green', 'gold-green': 'yellow-green',
+};
+const BAR_COLOR_KEY = /^(?:ui\.)?(?:healthbar|airbar|sprintbar|exposurebar|enemy_healthbar)(?:_poison)?_color(?:_allies)?(?:_ps1)?$/;
+
+/**
+ * Gives the looks and colors of the bars their current names, in place, in
+ * settings from before TRX 1.2. Newer ones must not come here, as green is a
+ * name in both. Returns how many it renamed.
+ *
+ * An unknown name counts as none, so the bars took the look TRX starts with.
+ */
+export function renameBars(settings: AnyObj): number {
+    let renamed = 0;
+    for (const [key, value] of Object.entries(settings)) {
+        if (typeof value !== 'string') continue;
+        const names = /^(?:ui\.)?bar_look$/.test(key) ? BAR_LOOKS : BAR_COLOR_KEY.test(key) ? BAR_COLORS : null;
+        if (!names || !Object.hasOwn(names, value)) continue;
+        settings[key] = names[value];
+        renamed++;
+    }
+    return renamed;
+}
+
+/**
+ * Hides the bars where the builder had each of them hidden. TR1X could hide
+ * them one by one, TRX hides them all or none.
+ */
+export function hideBars(settings: AnyObj): void {
+    const never = (bar: string): boolean => (settings[`${bar}_show_mode`] ?? settings[`${bar}_showing_mode`]) === 'never';
+    if (!('show_bars' in settings) && ['healthbar', 'airbar', 'enemy_healthbar'].every(never)) settings.show_bars = false;
+}
+
 /**
  * Gives the settings a game flow enforces and hides their current names,
  * keeping any it already gives by those. Returns how many it renamed.
  */
-function renameSettings(gameflow: AnyObj): number {
+function renameSettings(gameflow: AnyObj, release: number): number {
     let renamed = 0;
-    if (isObject(gameflow.enforced_config)) renamed += renameSettingKeys(gameflow.enforced_config);
+    if (isObject(gameflow.enforced_config)) {
+        renamed += renameSettingKeys(gameflow.enforced_config);
+        if (release < 2) renamed += renameBars(gameflow.enforced_config);
+        hideBars(gameflow.enforced_config);
+    }
     if (Array.isArray(gameflow.hidden_config)) {
         const names: unknown[] = gameflow.hidden_config.flatMap((name: unknown) => {
             if (typeof name !== 'string' || !RENAMED_SETTINGS[name]) return [name];
@@ -325,7 +367,7 @@ function migrateGameflow(
     // old names only from the player's own settings, and from those of TRX
     // 1.4 and older not at all, so an enforced one is lost unless it takes
     // its current name.
-    const renamed = renameSettings(gameflow);
+    const renamed = renameSettings(gameflow, release);
     if (renamed > 0) notes.push(`Gave ${renamed} enforced setting${renamed === 1 ? '' : 's'} the name${renamed === 1 ? '' : 's'} TRX knows ${renamed === 1 ? 'it' : 'them'} by now.`);
     const freed = freeTouchSettings(gameflow);
     if (freed > 0) notes.push(`Left ${freed} touch control setting${freed === 1 ? '' : 's'} the game flow hid or enforced to the player, as on a phone or a tablet the touch controls are the only controls there are.`);
