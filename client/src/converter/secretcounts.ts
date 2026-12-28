@@ -12,8 +12,8 @@
 //   community's own program takes the number from the script where it has one.
 // - Tomb Raider II draws the dragons found, or says "None", unless the script
 //   says there are none. At the end it counts three for each level but the
-//   last two. TR2Main counts them in those as well, and none in a level whose
-//   sequence sets a number.
+//   last two. TR2Main counts those as well, and takes the script's number
+//   where it has one.
 //
 // TRX has no setting for it, so a few lines of the game's script say it where
 // they differ. Without the part of TRX they change, its own numbers stay.
@@ -96,7 +96,8 @@ function said(gameVersion: number, upload: readonly MappedFile[], script: Return
         const tr2Main = besideProgram(upload).get('tr2main.dll');
         // Its first builds count as the original program does.
         if (tr2Main !== undefined && hasName(tr2Main, 'StatsBackgroundMode')) {
-            return { levels, all: 3 * script.secrets.slice(1, script.counted).filter((number) => number === null).length, within: names.slice(1, script.counted) };
+            const all = script.secrets.slice(1, script.counted).reduce<number>((sum, number) => sum + (number ?? 3), 0);
+            return { levels, all, within: names.slice(1, script.counted) };
         }
         const within = names.slice(1, Math.max(1, script.counted - 2));
         return { levels, all: 3 * within.length, within };
