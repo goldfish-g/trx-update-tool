@@ -403,11 +403,12 @@ const TT_KEY = 3;
 const TT_PICKUP = 4;
 
 /**
- * Sets the parameter of every end-level trigger command to 0, so the game
- * flow says which level comes next, as it did before TRX 1.11 gave the
- * parameter a meaning. Returns how many it changed.
+ * Sets the parameter of every end-level trigger command. With 0 the game flow
+ * says which level comes next, as it did before TRX 1.11 gave the parameter a
+ * meaning; any other number is one more than the place in the list of the
+ * level that follows. Returns how many it changed.
  */
-export function clearEndLevelParameters(data: Uint8Array, level: LevelData): number {
+export function setEndLevelParameters(data: Uint8Array, level: LevelData, value = 0): number {
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const word = (i: number) => view.getUint16(level.floorDataOffset + i * 2, true);
     const done = new Set<number>();
@@ -436,8 +437,8 @@ export function clearEndLevelParameters(data: Uint8Array, level: LevelData): num
                     const kind = (command & 0x7c00) >> 10;
                     if (kind === TO_CAMERA || kind === TO_FLYBY) {
                         command = word(i++);
-                    } else if (kind === TO_FINISH && (command & 0x3ff) !== 0 && !done.has(at)) {
-                        view.setUint16(level.floorDataOffset + at * 2, command & ~0x3ff, true);
+                    } else if (kind === TO_FINISH && (command & 0x3ff) !== value && !done.has(at)) {
+                        view.setUint16(level.floorDataOffset + at * 2, (command & ~0x3ff) | value, true);
                         done.add(at);
                         changed++;
                     }

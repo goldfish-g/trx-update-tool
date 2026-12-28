@@ -24,6 +24,7 @@
 import { parseJSON5 } from './json5.ts';
 import { currentInjectionName } from './stock.ts';
 import { madeForOriginal } from './engine.ts';
+import { wayKey, type WaysOn } from './legacy.ts';
 import { ORIGINAL_OBJECTS } from './plainobjects.ts';
 import { BASE_FILES, BASE_INJECTIONS } from '../templates/base/index.ts';
 import { cdTracks, readLevel, readLevelObjects, removeObjects } from './level.ts';
@@ -51,6 +52,8 @@ export type SettleOptions = {
      */
     fetchBase?: boolean;
     needs?: BaseNeed[];
+    /** The levels another one than the next follows. */
+    ways?: WaysOn;
 };
 
 /** TR1X's names of the stock game's pictures, which TRX ships under these. */
@@ -90,10 +93,13 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
     const levelList: unknown[] = Array.isArray(flow.levels) ? flow.levels : [];
     const cutsceneList: unknown[] = Array.isArray(flow.cutscenes) ? flow.cutscenes : [];
     const reachable = new Set<unknown>();
-    for (const entry of levelList) {
+    for (let place = 0; place < levelList.length && !reachable.has(levelList[place]); place++) {
+        const entry = levelList[place];
         if (!isObject(entry) || entry.type === 'dummy' || entry.type === 'current') continue;
         reachable.add(entry);
         if (entry.type !== 'gym' && Array.isArray(entry.sequence) && entry.sequence.some((event: unknown) => isObject(event) && GAME_ENDS.has(event.type))) break;
+        const way = typeof entry.path === 'string' ? options.ways?.[wayKey(entry.path)] : undefined;
+        if (way !== undefined) place = way - 1;
     }
     const played = [flow.title, ...reachable].filter(isObject);
     const playedEvents = (type: string, key: string): number[] => played
