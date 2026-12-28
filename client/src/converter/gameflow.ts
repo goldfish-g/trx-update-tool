@@ -61,6 +61,15 @@ const TR1_LEVELS = [
     'level8a', 'level8b', 'level8c', 'level10a', 'level10b', 'level10c', 'egypt', 'cat', 'end', 'end2',
 ];
 
+// The music those two programs start a level with, also built in, and the track they
+// play at the title. The same table stands in every tombati.exe and tomb.exe sent with a level.
+const TR1_TITLE_MUSIC = 2;
+const TR1_MUSIC: Record<string, number> = {
+    level1: 57, level2: 57, level3a: 57, level3b: 57, level4: 59, level5: 59, level6: 59, level7a: 58, level7b: 58,
+    level8a: 59, level8b: 59, level8c: 59, level10a: 58, level10b: 60, level10c: 60,
+    egypt: 59, cat: 59, end: 60, end2: 60,
+};
+
 /** The levels of a TR1 game without a script in the order the original program plays them, any others after them. */
 function orderTR1Levels(names: string[]): string[] {
     const place = (name: string): number => {
@@ -608,7 +617,7 @@ async function buildGameflow(
 
     gameflow.title = {
         path: titleFile || levelFiles[0] || 'PLACEHOLDER',
-        music_track: -1,
+        music_track: gameVersion === 1 ? TR1_TITLE_MUSIC : -1,
         sequence: [
             { type: 'exit_to_title' },
         ],
@@ -618,6 +627,7 @@ async function buildGameflow(
         const entry: AnyObj = JSON.parse(JSON.stringify(templateLevel));
         entry.path = filename;
         entry.lara_outfit = defaultOutfit;
+        if (gameVersion === 1) entry.music_track = TR1_MUSIC[filename.replace(/\.[^.]+$/, '').toLowerCase()] ?? 0;
         // On a PC the game's own script plays such a level, and its third one, Bartoli's
         // Hideout, is the only one that script gives a sunset.
         if (gameVersion === 2 && filename.toLowerCase() === 'venice.tr2') {
