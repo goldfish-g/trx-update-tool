@@ -42,6 +42,7 @@ import { namePlainObjects } from './plainobjects.ts';
 import { paintSolidFaces } from './paintfaces.ts';
 import { keepMissingPictures, keepOwnPictures } from './pictures.ts';
 import { checkPlayable, settleObjects, settleReferences, type BaseNeed } from './references.ts';
+import { nameAsProgram } from './programnames.ts';
 import { keepOwnPresets, keepStartingSettings, keepWhatFollowsScenes, wearPickedOutfit } from './settings.ts';
 import { settleSingleLevels } from './singlelevels.ts';
 import { keepStartPicture } from './startpicture.ts';
@@ -122,6 +123,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...keepAuthorSettings(data.files, options.modDir, options.gameVersion, options.upload));
     const presets = await keepOwnPresets(data.files, options.modDir, options.gameVersion);
     notes.push(...presets.notes);
+    notes.push(...nameAsProgram(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...await carryEngineStrings(data.files, options.modDir, guess.release, options.gameVersion, presets.names));
     notes.push(...await keepStartPicture(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...await keepTitlePictures(data.files, options.modDir, options.gameVersion, options.upload));
