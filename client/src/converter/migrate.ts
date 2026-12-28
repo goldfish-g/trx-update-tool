@@ -20,6 +20,7 @@ import { addMissingFrames } from './frames.ts';
 import { applyLevelRules } from './levelrules.ts';
 import { keepLighting } from './lighting.ts';
 import { blackenSkies } from './sky.ts';
+import { keepLaraLooks } from './laralook.ts';
 import { keepLaraMoves } from './laramoves.ts';
 import { showLara } from './larashown.ts';
 import { settleSoundTables } from './soundtable.ts';
@@ -126,6 +127,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...namePlainObjects(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...showLara(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...await keepLaraMoves(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...keepLaraLooks(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...fitMeshEdits(data.files, options.modDir));
     notes.push(...addMissingFrames(data.files, options.modDir));
     notes.push(...settleSoundTables(data.files, options.modDir));
