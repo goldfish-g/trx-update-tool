@@ -130,6 +130,9 @@ const NAMED_THINGS: string[] = [
 /** How many texts of the PC program stand before those lists. */
 const NUM_PC_STRINGS = 41;
 
+/** The track the original programs play under the statistics of a level, which no script names. */
+const STATS_TRACK: Record<number, number> = { 2: 41, 3: 14 };
+
 /**
  * The room the original programs have for the rewards for secrets, one place for each
  * item. The items a level starts with stand right behind it, so a number past its end
@@ -296,7 +299,7 @@ export function parseTR2Script(rawData: Uint8Array, gameVersion: number): Script
                     break;
 
                 case GFE.LEVEL_COMPLETE:
-                    post.push({ type: 'play_music', music_track: 41 });
+                    post.push({ type: 'play_music', music_track: STATS_TRACK[gameVersion] });
                     post.push({ type: 'level_stats' });
                     post.push({ type: 'level_complete' });
                     break;

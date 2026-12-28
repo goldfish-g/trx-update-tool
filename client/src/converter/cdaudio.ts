@@ -129,6 +129,25 @@ function splitWav(data: Uint8Array, tracks: Range[]): Map<number, Uint8Array> {
 }
 
 /**
+ * Names the music tracks of a game made for the original engine as TRX
+ * looks for them. TR2Main and the patches before it read music/07.wma, those of
+ * Tomb Raider III audio/007.wav. TRX finds only music/7.wma and
+ * music/track07.wma.
+ */
+export function nameTracks(files: MappedFile[], modDir: string): string[] {
+    const tracks = `games/${modDir}/music/`;
+    const paths = new Set(files.map((f) => f.path));
+    let named = 0;
+    for (const f of files) {
+        const m = f.path.startsWith(tracks) ? /^0+(\d+\.[a-z0-9]+)$/i.exec(f.path.slice(tracks.length)) : null;
+        if (!m || paths.has(tracks + m[1])) continue;
+        f.path = tracks + m[1];
+        named++;
+    }
+    return named === 0 ? [] : [`Named ${named === 1 ? 'a music track' : `${named} music tracks`} as TRX looks for them.`];
+}
+
+/**
  * Splits a game's cdaudio.mp3 or cdaudio.wav into music/<track> files by its
  * cdaudio.dat, in place of the pair. For a game made for the original engine
  * (`soundtrackFirst`) a track the soundtrack holds takes the place of a file

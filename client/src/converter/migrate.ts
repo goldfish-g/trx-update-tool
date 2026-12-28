@@ -32,7 +32,7 @@ import { CURRENT_RELEASE, detectRelease, migrateScripts, settleStockScripts } fr
 import { fitMeshEdits } from './meshedits.ts';
 import { migrateOutfits } from './outfits.ts';
 import { LEGACY_MARKER } from './legacy.ts';
-import { splitCdAudio } from './cdaudio.ts';
+import { nameTracks, splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
 import { keepObjectLight } from './objectlight.ts';
 import { namePlainObjects } from './plainobjects.ts';
@@ -126,6 +126,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
         data.files = soundtrack.files;
         notes.push(...soundtrack.notes);
     }
+    if (madeForOriginal(options.upload)) notes.push(...nameTracks(data.files, options.modDir));
     const needs: BaseNeed[] = [];
     notes.push(...settleReferences(data.files, options.modDir, options.gameVersion, { fetchBase: options.fetchBase, needs }));
     notes.push(...wearPickedOutfit(data.files, options.modDir, options.gameVersion));
