@@ -158,7 +158,7 @@ export async function keepEndPictures(files: MappedFile[], modDir: string, gameV
             // The level's own screen still stands behind its statistics, in grey, before its picture comes (seen on TRCustoms 2026).
             const path = i === 0 && missing && afterStatistics ? undefined : name ?? undefined;
             const last = events.at(-1);
-            if (missing && onScreen[i - 1]?.missing && last!.path === path) last!.display_time += fade_in_time + display_time + fade_out_time;
+            if (missing && onScreen[i - 1]?.missing && last!.path === path) last!.display_time = Math.round((last!.display_time + fade_in_time + display_time + fade_out_time) * 10) / 10;
             else events.push({ type: 'display_picture', credit: true, ...(path !== undefined && { path }), ...program.times });
         });
         return events;
