@@ -28,6 +28,8 @@ export type ScriptInfo = {
     levelTitles: string[];
     /** What each level calls its keys, puzzle pieces and pickups, under TRX's names for them. */
     thingNames: Record<string, string>[];
+    /** The words of the program itself the author wrote anew, by the path TRX keeps them at. */
+    words: Map<string, string>;
     /** The numbers of the levels "New Game" goes through, as they come. */
     newGame: number[];
     musicTracks: number[];
