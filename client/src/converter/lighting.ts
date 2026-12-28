@@ -32,7 +32,7 @@
 // which gives the picture they had. One left at TRX's own value says nothing
 // about the look, and the game goes with whatever TRX lights by now.
 
-import { madeForOriginal, names } from './engine.ts';
+import { hasNewerTR2Main, madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
 import { STARTING_SETTINGS } from './settings.ts';
 import type { MappedFile } from './types.ts';
@@ -60,8 +60,6 @@ const PC_LIGHT: Record<number, { key: string; value: string; note: string }> = {
  * before this was known started with "low", and only a value takes its place.
  */
 const TR2MAIN_LIGHT = { key: 'lighting_contrast', value: 'medium', note: 'Starts with the lighting contrast of TR2Main, which the game came with (medium), and which its players may change.' };
-
-const hasTR2MainLight = (upload: readonly MappedFile[]): boolean => upload.some((file) => /(?:^|[\\/])tr2main\.dll$/i.test(file.path) && names(file, 'LightingMode'));
 
 /** What TRX starts with (config/map.def). */
 const DEFAULTS = { game_brightness: 1.0, gamma: 2.5 };
@@ -101,7 +99,7 @@ function changesBrightness(settings: AnyObj): boolean {
  * settings. Returns the note about it.
  */
 export function keepLighting(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[], release: number | null): string[] {
-    const light = !madeForOriginal(upload) ? undefined : gameVersion === 2 && hasTR2MainLight(upload) ? TR2MAIN_LIGHT : PC_LIGHT[gameVersion];
+    const light = !madeForOriginal(upload) ? undefined : gameVersion === 2 && hasNewerTR2Main(upload) ? TR2MAIN_LIGHT : PC_LIGHT[gameVersion];
     if (!light && !(gameVersion === 3 && predatesLightingModels(upload, release))) return [];
     const read = (name: string): [MappedFile, AnyObj] | null => {
         const file = files.find((f) => f.path === `games/${modDir}/${name}`);

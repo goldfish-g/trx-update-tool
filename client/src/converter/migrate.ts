@@ -40,6 +40,7 @@ import { keepOwnPresets, keepStartingSettings, wearPickedOutfit } from './settin
 import { settleSingleLevels } from './singlelevels.ts';
 import { carryEngineStrings, settleTranslations } from './strings.ts';
 import type { MappedFile } from './types.ts';
+import { keepViewDistance } from './viewdistance.ts';
 import { gameConditions, keepWeather } from './weather.ts';
 
 export type MigrationResult = {
@@ -101,6 +102,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...await rebuildFonts(data.files, options.modDir, options.gameVersion));
     notes.push(...keepStartingSettings(data.files, options.modDir, options.gameVersion));
     notes.push(...keepLighting(data.files, options.modDir, options.gameVersion, options.upload, guess.release));
+    notes.push(...keepViewDistance(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...keepWeather(data.files, options.modDir, conditions));
     notes.push(...keepAuthorSettings(data.files, options.modDir, options.gameVersion, options.upload));
