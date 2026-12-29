@@ -11,6 +11,7 @@
 // no sunset falls that the script does not turn on (sunset.ts). Lara is never
 // invisible (larashown.ts). The picture a builder put before the title is shown there
 // (startpicture.ts), and those with the names of who made it at the end (endpictures.ts).
+// What is close to the camera shows as with the engine the game came with (nearlimit.ts).
 
 import { keepAuthorSettings } from './authorsettings.ts';
 import { migrateDataFiles } from './datafiles.ts';
@@ -37,6 +38,7 @@ import { migrateOutfits } from './outfits.ts';
 import { LEGACY_MARKER, type WaysOn } from './legacy.ts';
 import { nameTracks, splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
+import { keepNearLimit } from './nearlimit.ts';
 import { keepObjectLight } from './objectlight.ts';
 import { namePlainObjects } from './plainobjects.ts';
 import { paintSolidFaces } from './paintfaces.ts';
@@ -122,6 +124,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...keepWeather(data.files, options.modDir, conditions));
     notes.push(...keepAuthorSettings(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...keepNearLimit(data.files, options.modDir, options.gameVersion, options.upload));
     const presets = await keepOwnPresets(data.files, options.modDir, options.gameVersion);
     notes.push(...presets.notes);
     notes.push(...nameAsProgram(data.files, options.modDir, options.gameVersion, options.upload));
