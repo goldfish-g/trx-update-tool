@@ -16,11 +16,10 @@
 // game still went on into them, loads as before. Nothing leads to them.
 
 import { BASE_GAME_FILES } from './basefiles.generated.ts';
-import { madeForOriginal } from './engine.ts';
+import { madeForOriginal, names } from './engine.ts';
 import { TR1_PROGRAM_LEVELS } from './gameflow.ts';
 import { parseJSON5 } from './json5.ts';
 import { wayKey, type WaysOn } from './legacy.ts';
-import { besideProgram } from './programpictures.ts';
 import { GAME_ENDS } from './references.ts';
 import { STARTING_SETTINGS } from './settings.ts';
 import { parseTR2Script } from './tombpc.ts';
@@ -55,10 +54,16 @@ const TR1_SCENES: Record<string, { scene: string; afterStats: boolean }> = {
     'level10b.phd': { scene: 'cut4.phd', afterStats: false },
 };
 
-/** The lists of levels the Tomb Raider I programs that come with a game have built in: that of the game, of its add-on, or both. */
+/**
+ * The lists of levels the Tomb Raider I programs that come with a game have
+ * built in: that of the game, of its add-on, or both. None where the title
+ * level is missing, as such a game starts only in the player's own copy of the
+ * original, where its levels are.
+ */
 function levelsBuiltIn(upload: readonly MappedFile[]): string[][] {
-    const programs = [...besideProgram(upload)].filter(([path]) => /^[^/]+\.exe$/.test(path)).map(([, { data }]) => new TextDecoder('latin1').decode(data).toLowerCase());
-    return TR1_PROGRAM_LEVELS.map((list) => list.map((name) => `${name}.phd`)).filter((list) => programs.some((program) => list.every((name) => program.includes(name))));
+    if (!upload.some(({ path }) => fileName(path) === 'title.phd')) return [];
+    const programs = upload.filter(({ path }) => /\.exe$/i.test(path));
+    return TR1_PROGRAM_LEVELS.map((list) => list.map((name) => `${name}.phd`)).filter((list) => programs.some((program) => list.every((name) => names(program, `data\\${name}`))));
 }
 
 /** A level in the order of play: its file, its place in the list, and whether the game ends by itself after it. */
@@ -163,7 +168,7 @@ export function closeAfterLastLevel(
     }
     const there = order.map(({ name, place }) => place >= 0 && brought.has(name));
     /** Beside the original, what is missing here may be there. */
-    const inOriginal = (name: string): boolean => name in (BASE_GAME_FILES[gameVersion]?.levels ?? {}) && goesIntoTheOriginal(upload);
+    const inOriginal = (name: string): boolean => played === undefined && name in (BASE_GAME_FILES[gameVersion]?.levels ?? {}) && goesIntoTheOriginal(upload);
     let closing: Step[] = [];
     const at = there.lastIndexOf(true);
     if (at >= 0 && at < order.length - 1 && !order[at].ends && !inOriginal(order[at + 1].name)) {
