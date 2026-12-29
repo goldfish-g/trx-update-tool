@@ -13,6 +13,10 @@
 // setting the player may turn off, which starts turned off. It starts turned
 // on where a builder has pictures of their own for that. What the original
 // game shows there stays out, as it does in TRX's own Tomb Raider III.
+//
+// Where a level of Tomb Raider III ends with a film, nothing of the level is on
+// the screen any more, and the program has its statistics stand on that same
+// picture in grey, the original's as well.
 
 import { madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
@@ -54,6 +58,9 @@ export const ORIGINAL_LOADING_PICTURES = new Set([
     // Two of The Lost Artifact.
     '9e81cb43aaa12538', 'ce658b8cdfd94c4e',
 ]);
+
+/** What leaves something of its own on the screen. */
+const ON_SCREEN = new Set(['loop_game', 'play_cutscene', 'play_fmv']);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
@@ -104,15 +111,23 @@ export async function keepTitlePictures(files: MappedFile[], modDir: string, gam
     const said = (script?.sequences ?? []).flatMap((sequence) => (sequence ?? []) as AnyObj[]).filter(({ type }) => type === 'loading_screen').map(({ path }) => String(path));
     const asSaid = (name: string): string => said.find((path) => path === name || fileName(path) === name) ?? name;
     const pictures = new Map<string, string | null>();
+    /** The same with the original's, which TRX has by the same names, but without what is not there. */
+    const inGrey = (path: string): string | undefined => pictures.get(path) ?? named(asSaid(path)).map(({ file }) => fileName(file.path).replace(/\.[^.]*$/, '.webp'))[0];
     let levels = 0;
     for (const level of script && Array.isArray(flow.levels) ? flow.levels as AnyObj[] : []) {
         if (!Array.isArray(level.sequence)) continue;
         const sequence: AnyObj[] = [];
+        /** The level's own picture, and whether a film was the last to be seen. */
+        let loading: string | undefined;
+        let film = false;
         for (const event of level.sequence as AnyObj[]) {
             if (event.type !== 'loading_screen') {
-                sequence.push(event);
+                if (ON_SCREEN.has(event.type)) film = event.type === 'play_fmv';
+                const behind = event.type === 'level_stats' && film && loading !== undefined ? inGrey(loading) : undefined;
+                sequence.push(behind === undefined ? event : { ...event, background_path: behind });
                 continue;
             }
+            loading = event.path;
             if (!pictures.has(event.path)) {
                 const own = await buildersOwn(named(asSaid(event.path)), ORIGINAL_LOADING_PICTURES);
                 pictures.set(event.path, own.length > 0 ? addPicture(files, modDir, own) : null);

@@ -85,7 +85,7 @@ function pictureRefs(flow: AnyObj): { holder: AnyObj; key: string }[] {
         for (const event of entry.sequence) {
             if (!isObject(event)) continue;
             if (event.type === 'loading_screen' || event.type === 'display_picture') refs.push({ holder: event, key: 'path' });
-            if (event.type === 'total_stats' && event.background_path !== undefined) refs.push({ holder: event, key: 'background_path' });
+            if ((event.type === 'total_stats' || event.type === 'level_stats') && event.background_path !== undefined) refs.push({ holder: event, key: 'background_path' });
             if (event.type === 'globe_select' && event.image !== undefined) refs.push({ holder: event, key: 'image' });
         }
     }
