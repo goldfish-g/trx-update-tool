@@ -14,6 +14,7 @@ import { unzlibSync, zlibSync } from 'fflate';
 import { COMBINED_GLYPHS, STOCK_GLYPHS } from './glyphs.generated.ts';
 import { parseJSON5 } from './json5.ts';
 import { ALPHABET_SLOT, glyphBounds, glyphFingerprint, readAlphabet, type Glyph } from './level.ts';
+import { drawsRussian, inRussianPlaces, readRussian } from './russianletters.ts';
 import type { MappedFile } from './types.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -161,6 +162,14 @@ function cut(glyph: Glyph, x0: number): Sprite | null {
     return { x0, y0: glyph.y0 + bounds.y, width: bounds.width, height: bounds.height, rgba };
 }
 
+/** The accents the fonts of the old games have, by the places TRX has them at. */
+const OLD_ACCENTS = [67, 69, 70, 77];
+/** Where TRX has a circumflex to set on a letter, and where the old games have theirs. */
+const CIRCUMFLEX = 120;
+const OLD_CIRCUMFLEX = 69;
+/** What is larger is no accent. */
+const LARGEST_ACCENT = [12, 8];
+
 /** TRX's sprite at a place in its font, as its 32-bit pages show it. */
 function fontGlyph(font: Font, index: number): Glyph {
     const view = new DataView(font.sprites.data.buffer, font.sprites.data.byteOffset, font.sprites.data.byteLength);
@@ -186,14 +195,21 @@ function looksLike(print: { shape: string; colour: number[] }, shape: string, co
     return print.shape === shape && print.colour.every((c, k) => Math.abs(c - colour[k]) <= COLOUR_TOLERANCE);
 }
 
+/** Whether a font has no such accent: TRX's for Tomb Raider III has the name of each written out in its place, "\{acute accent}". */
+function isWrittenOut(font: Font, accent: number): boolean {
+    const view = new DataView(font.sprites.data.buffer, font.sprites.data.byteOffset, font.sprites.data.byteLength);
+    return (view.getUint16((font.first + accent) * 16 + 4, true) + 1) >> 8 > LARGEST_ACCENT[0];
+}
+
 /**
  * The sprites of a level's font that its builder drew, by their place:
  * those of the game's original font that look like neither the original's
  * nor TRX's. Places past the original font are TRX's alone, and so is a
  * sprite drawn at another scale than its pixels, which no level has (the
- * original fonts draw some a unit shorter than they are).
+ * original fonts draw some a unit shorter than they are). With them, or where
+ * a word has an accent that stands alone, come the accents TRX's font lacks.
  */
-function ownGlyphs(glyphs: Glyph[], gameVersion: number, font: Font): Map<number, Glyph> {
+function ownGlyphs(glyphs: Glyph[], gameVersion: number, font: Font, accentsAlone = false): Map<number, Glyph> {
     const stock = STOCK_GLYPHS[gameVersion] ?? [];
     const own = new Map<number, Glyph>();
     const count = Math.min(glyphs.length, stock.length, font.count);
@@ -210,6 +226,9 @@ function ownGlyphs(glyphs: Glyph[], gameVersion: number, font: Font): Map<number
         const trx = glyphFingerprint(fontGlyph(font, i));
         if (trx && looksLike(print, trx.shape, trx.colour)) continue;
         own.set(i, glyph);
+    }
+    if (own.size > 0 || accentsAlone) {
+        for (const i of OLD_ACCENTS) if (i < count && !own.has(i) && glyphBounds(glyphs[i]) && isWrittenOut(font, i)) own.set(i, glyphs[i]);
     }
     return own;
 }
@@ -280,10 +299,17 @@ function spritesOf(own: Map<number, Glyph>, font: Font): Map<number, Sprite> {
     };
     for (const [place, letter, accent, offsetX, offsetY, align] of COMBINED_GLYPHS) {
         if (place >= font.count || letter >= font.count || accent >= font.count) continue;
-        if (!sprites.has(letter) && !sprites.has(accent)) continue;
+        // One the builder drew whole is made of nothing.
+        if (own.has(place)) continue;
+        const lacking = isWrittenOut(font, accent);
+        if (!sprites.has(letter) && (lacking || !sprites.has(accent))) continue;
+        // Where neither TRX nor the level has the accent, the character stays as TRX draws it. The level's
+        // is cut to what shows, so it stands a line higher.
+        const mark = lacking && accent === CIRCUMFLEX ? OLD_CIRCUMFLEX : accent;
+        const accentSprite = lacking ? sprites.get(mark) : at(mark);
+        if (lacking && !(accentSprite && accentSprite.width <= LARGEST_ACCENT[0] && accentSprite.height <= LARGEST_ACCENT[1])) continue;
         const letterSprite = at(letter);
-        const accentSprite = at(accent);
-        if (letterSprite && accentSprite) sprites.set(place, combine(letterSprite, accentSprite, offsetX, offsetY, align));
+        if (letterSprite && accentSprite) sprites.set(place, combine(letterSprite, accentSprite, offsetX, offsetY - (lacking ? 1 : 0), align));
     }
     return sprites;
 }
@@ -395,6 +421,15 @@ function isObject(value: unknown): value is AnyObj {
 
 const isFont = (name: unknown) => typeof name === 'string' && name.split('/').pop()!.toLowerCase() === 'font.bin';
 
+/** A strings file with what the game says of its levels and in the program's places written in Russian. */
+function wordsInRussian(data: Uint8Array): Uint8Array {
+    const strings = parseJSON5(decoder.decode(data)) as AnyObj;
+    const read = (value: unknown): unknown => (typeof value === 'string' ? readRussian(value) : Array.isArray(value) ? value.map(read)
+        : isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, read(inner)])) : value);
+    for (const part of ['levels', 'general', 'objects']) if (part in strings) strings[part] = read(strings[part]);
+    return encoder.encode(JSON.stringify(strings, null, 4));
+}
+
 /**
  * Gives every level of the game a font: TRX's, or one rebuilt with the
  * sprites its builder drew. A game that never injected TRX's font gets it,
@@ -450,12 +485,20 @@ export async function rebuildFonts(files: MappedFile[], modDir: string, gameVers
         const byPath = new Map(files.map((f) => [f.path.toLowerCase(), f]));
         const letterings: Lettering[] = [];
         const ofFile = new Map<string, Lettering | null>();
+        const isStrings = (path: string): boolean => path.startsWith(prefix) && /^strings(?:-[a-z-]+)?\.json5$/.test(path.slice(prefix.length));
+        // Words of the old programs are written in what lies below such letters.
+        const oldScript = files.some((f) => f.path === prefix + 'tombpc.dat');
+        let russian = false;
+        const accentsAlone = files.some((f) => isStrings(f.path) && /\\{(?:acute|grave|circumflex) accent\}|\\{umlaut\}/.test(decoder.decode(f.data)));
         const letteringOf = (holder: AnyObj): Lettering | null => {
             const path = (prefix + 'levels/' + holder.path).toLowerCase();
             if (!ofFile.has(path)) {
                 const file = byPath.get(path);
                 const alphabet = file ? readAlphabet(file.data) : null;
-                const glyphs = alphabet && alphabet.gameVersion === gameVersion ? ownGlyphs(alphabet.glyphs, gameVersion, font) : null;
+                const drawn = alphabet && alphabet.gameVersion === gameVersion ? ownGlyphs(alphabet.glyphs, gameVersion, font, accentsAlone) : null;
+                const inRussian = oldScript && drawn !== null && drawsRussian(drawn);
+                if (inRussian) russian = true;
+                const glyphs = inRussian ? inRussianPlaces(drawn) : drawn;
                 let lettering: Lettering | null = null;
                 if (glyphs && glyphs.size > 0) {
                     lettering = letterings.find((other) => sameLettering(other.glyphs, glyphs)) ?? null;
@@ -472,6 +515,10 @@ export async function rebuildFonts(files: MappedFile[], modDir: string, gameVers
         };
         const users = holders.filter(hasFont);
         const drawn = users.map(letteringOf);
+        if (russian) {
+            for (const file of files) if (isStrings(file.path)) file.data = wordsInRussian(file.data);
+            notes.push('Wrote its words in Russian letters, which its levels draw in the places of English ones.');
+        }
         // One font for every level goes by TRX's name, which the game's own
         // injections/ answers first; others by a level's.
         const sole = letterings.length === 1 && drawn.every((lettering) => lettering !== null);

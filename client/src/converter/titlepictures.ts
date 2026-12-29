@@ -13,6 +13,11 @@
 // setting the player may turn off, which starts turned off. It starts turned
 // on where a builder has pictures of their own for that. What the original
 // game shows there stays out, as it does in TRX's own Tomb Raider III.
+//
+// After a film the program of Tomb Raider III has the statistics of a level
+// stand on that same picture in grey, the original's as well, and else on what
+// was on the screen last. It does not ask whether the film is there, so this is
+// read from its script: a film that did not come has left the game flow by now.
 
 import { madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
@@ -55,6 +60,9 @@ export const ORIGINAL_LOADING_PICTURES = new Set([
     '9e81cb43aaa12538', 'ce658b8cdfd94c4e',
 ]);
 
+/** Two levels of the original's list, Antarctica and All Hallows, stand on the screen even after a film, whatever a builder has in their places. */
+const NEVER_ON_PICTURE = new Set([16, 20]);
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
 
@@ -74,6 +82,19 @@ function inColoursOf(level: MappedFile | undefined, picture: MappedFile): Mapped
     // The level has them in 64 steps each.
     data.set(colours.map((part, i) => i < 3 ? 0 : part << 2), data.length - 768);
     return { ...picture, data };
+}
+
+/**
+ * The picture behind a level's statistics, by the level's number in the script: the one it loaded
+ * with, where a film comes between the level and its statistics. Two films in a row are played as
+ * an opening, which the program does not count. A film before the level counts only for a player
+ * who loads no save in it, which is left out here.
+ */
+export function pictureAfterFilm(events: readonly AnyObj[], number: number): string | undefined {
+    const after = events.slice(events.findIndex(({ type }) => type === 'loop_game') + 1);
+    const films = after.slice(0, Math.max(after.findIndex(({ type }) => type === 'level_stats'), 0)).map(({ type }) => type === 'play_fmv');
+    if (NEVER_ON_PICTURE.has(number) || !films.some((film, i) => film && !films[i - 1] && !films[i + 1])) return undefined;
+    return events.find(({ type }) => type === 'loading_screen')?.path as string | undefined;
 }
 
 export async function keepTitlePictures(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[]): Promise<string[]> {
@@ -101,23 +122,37 @@ export async function keepTitlePictures(files: MappedFile[], modDir: string, gam
 
     // The script's own names for them stand in the game flow until here, those
     // in data\ cut down to the file (datafiles.ts).
-    const said = (script?.sequences ?? []).flatMap((sequence) => (sequence ?? []) as AnyObj[]).filter(({ type }) => type === 'loading_screen').map(({ path }) => String(path));
+    const sequences = (script?.sequences ?? []) as (AnyObj[] | null)[];
+    const said = sequences.flatMap((sequence) => sequence ?? []).filter(({ type }) => type === 'loading_screen').map(({ path }) => String(path));
     const asSaid = (name: string): string => said.find((path) => path === name || fileName(path) === name) ?? name;
     const pictures = new Map<string, string | null>();
+    /** A picture of the script as TRX finds it: the builder's own, or the original's, which TRX has by the same names. */
+    const own = async (path: string): Promise<string | null> => {
+        const said = asSaid(path);
+        if (!pictures.has(said)) {
+            const seen = await buildersOwn(named(said), ORIGINAL_LOADING_PICTURES);
+            pictures.set(said, seen.length > 0 ? addPicture(files, modDir, seen) : null);
+        }
+        return pictures.get(said)!;
+    };
+    const inGrey = async (path: string): Promise<string | undefined> => await own(path) ?? named(path).map(({ file }) => fileName(file.path).replace(/\.[^.]*$/, '.webp'))[0];
+    /** Which numbers of the script a level file has, in its order. */
+    const numbers = new Map<string, number[]>();
+    script?.filenames.forEach((path, number) => numbers.set(fileName(path), [...numbers.get(fileName(path)) ?? [], number]));
     let levels = 0;
     for (const level of script && Array.isArray(flow.levels) ? flow.levels as AnyObj[] : []) {
         if (!Array.isArray(level.sequence)) continue;
         const sequence: AnyObj[] = [];
+        const mine = numbers.get(fileName(level.path)) ?? [];
+        const number = mine.length > 1 ? mine.shift() : mine[0];
+        const afterFilm = number === undefined ? undefined : pictureAfterFilm(sequences[number] ?? [], number);
         for (const event of level.sequence as AnyObj[]) {
             if (event.type !== 'loading_screen') {
-                sequence.push(event);
+                const behind = event.type === 'level_stats' && afterFilm !== undefined ? await inGrey(afterFilm) : undefined;
+                sequence.push(behind === undefined ? event : { ...event, background_path: behind });
                 continue;
             }
-            if (!pictures.has(event.path)) {
-                const own = await buildersOwn(named(asSaid(event.path)), ORIGINAL_LOADING_PICTURES);
-                pictures.set(event.path, own.length > 0 ? addPicture(files, modDir, own) : null);
-            }
-            const path = pictures.get(event.path);
+            const path = await own(event.path);
             if (path !== null) sequence.push({ ...event, path });
         }
         if (sequence.some(({ type }) => type === 'loading_screen')) levels++;

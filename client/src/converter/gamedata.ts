@@ -205,15 +205,20 @@ function detectRoot(entries: readonly MappedFile[]): string {
  * format TRX cannot read. Of the other only a level stays that the Windows one
  * lacks: a save knows its level by the place in the list, and the script is the
  * same for both.
+ *
+ * A directory without a level is not the game while another has some: an old
+ * game that runs in DOSBox can bring that one's manuals and settings in
+ * directories named like a game's (TRCustoms 2235 and sixteen more).
  */
 function gameFolders(entries: readonly MappedFile[]): { root: string; isLeftOut: (path: string) => boolean } {
-    const root = detectRoot(entries);
     const paths = entries.map(({ path }) => path.replace(/\\/g, '/'));
     const levels = new Map<string, Set<string>>();
     for (const path of paths) {
         const [, folder, name] = /^(.*\/)?datag?\/([^/.][^/]*\.(?:phd|tub|tr2))$/i.exec(path) ?? [];
         if (name !== undefined) levels.set(folder ?? '', (levels.get(folder ?? '') ?? new Set()).add(name.toLowerCase()));
     }
+    const detected = detectRoot(entries);
+    const root = levels.size === 0 || levels.has(detected) ? detected : [...levels].reduce((most, next) => (next[1].size > most[1].size ? next : most))[0];
     const hasProgram = (folder: string): boolean => paths.some((path) => path.startsWith(folder) && /^[^/]+\.exe$/i.test(path.slice(folder.length)));
     // The same game: one of the two has every level of the other. A title level alone says nothing, most games have one.
     const isCopyOf = (folder: string, other: string): boolean => {
@@ -246,9 +251,11 @@ type ArchiveShape = {
     ownGameflow: boolean;
     /** The directory under games/ that holds the game, lowercase, where the archive lays one out. */
     gameDir: string | null;
+    /** Levels a script names that do not end as levels do, lowercase (TRCustoms 2081 has its title in frontend.trn). */
+    oddLevels: ReadonlySet<string>;
 };
 
-function classifyFile(lowerPath: string, _originalRelPath: string, modId: string, { laidOutArchive, ownGameflow, gameDir }: ArchiveShape): string | null {
+function classifyFile(lowerPath: string, _originalRelPath: string, modId: string, { laidOutArchive, ownGameflow, gameDir, oddLevels }: ArchiveShape): string | null {
     const ext = getExt(lowerPath);
     const lowerBase = lowerPath.split('/').pop()!;
     const prefix = 'games/' + modId + '/';
@@ -280,7 +287,7 @@ function classifyFile(lowerPath: string, _originalRelPath: string, modId: string
         return prefix + '_loose/' + lowerPath;
     }
 
-    if (hasExt(ext, LEVEL_EXTS)) {
+    if (hasExt(ext, LEVEL_EXTS) || oddLevels.has(lowerBase)) {
         const inCutsDir = lowerPath.indexOf('cuts/') === 0;
         if (inCutsDir) {
             return prefix + 'cuts/' + lowerBase;
@@ -409,17 +416,22 @@ export function laidOutGame(entries: readonly MappedFile[]): { root: string; dir
     return best && { root: best.root, dir: best.dir };
 }
 
-/**
- * Whether a script writes its names in letters the levels draw as others.
- * Lara Croft Returns (TRCustoms 2081 to 2083) spells Russian that way, and
- * brings the English names beside the program, for the player to put in place.
- */
-function inOwnLetters(data: Uint8Array): boolean {
-    try {
-        return parseTR2Script(data, 3)?.levelTitles[0] === 'TPEHNHL';
-    } catch {
-        return false;
+/** The files a script names as levels that are some, whatever they end in. */
+function oddLevels(entries: MappedFile[]): Set<string> {
+    const base = (path: string): string => path.replace(/\\/g, '/').split('/').pop()!.toLowerCase();
+    const named = new Set<string>();
+    for (const { path, data } of entries) {
+        if (base(path) !== 'tombpc.dat') continue;
+        for (const game of [2, 3]) {
+            try {
+                const script = parseTR2Script(data, game);
+                for (const name of script ? [...script.filenames, ...script.titleFiles] : []) named.add(base(name));
+            } catch {
+                // Not a script of that game.
+            }
+        }
     }
+    return new Set(entries.filter(({ path, data }) => named.has(base(path)) && !hasExt(getExt(base(path)), LEVEL_EXTS) && levelFileGame(data) !== null).map(({ path }) => base(path)));
 }
 
 function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
@@ -434,6 +446,7 @@ function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
         laidOutArchive: entries.some((e) => /^games\/[^/]+\/gameflow\.json5$/i.test(relativePath(e.path, root))),
         ownGameflow: entries.some((e) => /^cfg\/(?:tr\d\/gameflow|(?:tomb[123]main|tr1x|tr2x)_gameflow)\.json5$/i.test(relativePath(e.path, root))),
         gameDir: game?.dir ?? null,
+        oddLevels: oddLevels(entries),
     };
 
     const mapped: MappedFile[] = [];
@@ -497,7 +510,7 @@ function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
         // Where two name as many, it is the one the program reads, data\tombPC.dat.
         // Builders left the original game's beside it, or an older one of their own
         // (TRCustoms 3337, 3460, 3508).
-        const rank = (i: number): number => depths[i] - (inData.has(i) && !inOwnLetters(mapped[i].data) ? 100 : 0);
+        const rank = (i: number): number => depths[i] - (inData.has(i) ? 100 : 0);
         const scores = new Map(scripts.map((i) => [i, named(i)]));
         nearest[scriptPath] = scripts.reduce((a, b) => (scores.get(b)! > scores.get(a)! || (scores.get(b) === scores.get(a) && rank(b) < rank(a)) ? b : a));
     }

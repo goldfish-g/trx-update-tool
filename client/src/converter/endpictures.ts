@@ -152,13 +152,17 @@ export async function keepEndPictures(files: MappedFile[], modDir: string, gameV
     }
     const { fade_in_time, display_time, fade_out_time } = program.times;
     /** The pictures as events. Those that are not there are one where they look the same, which a tap passes over at once. */
-    const credits = (afterStatistics: boolean): AnyObj[] => {
+    const credits = (statistics: AnyObj | undefined): AnyObj[] => {
         const events: AnyObj[] = [];
         onScreen.forEach(({ name, missing }, i) => {
-            // The level's own screen still stands behind its statistics, in grey, before its picture comes (seen on TRCustoms 2026).
-            const path = i === 0 && missing && afterStatistics ? undefined : name ?? undefined;
+            // What the level's statistics stood on is still there, in grey, before its picture comes (seen on TRCustoms 2026).
+            if (i === 0 && missing && statistics !== undefined) {
+                events.push({ type: 'display_picture', credit: true, stats_backdrop: true, ...(statistics.background_path !== undefined && { path: statistics.background_path }), ...program.times });
+                return;
+            }
+            const path = name ?? undefined;
             const last = events.at(-1);
-            if (missing && onScreen[i - 1]?.missing && last!.path === path) last!.display_time = Math.round((last!.display_time + fade_in_time + display_time + fade_out_time) * 10) / 10;
+            if (missing && onScreen[i - 1]?.missing && last!.stats_backdrop === undefined && last!.path === path) last!.display_time = Math.round((last!.display_time + fade_in_time + display_time + fade_out_time) * 10) / 10;
             else events.push({ type: 'display_picture', credit: true, ...(path !== undefined && { path }), ...program.times });
         });
         return events;
@@ -174,7 +178,7 @@ export async function keepEndPictures(files: MappedFile[], modDir: string, gameV
     for (const level of ends) {
         level.sequence = (level.sequence as AnyObj[]).flatMap((event) => (event.type !== 'total_stats' ? [event] : [
             { type: 'play_music', music_track: program.track },
-            ...credits((level.sequence as AnyObj[]).some(({ type }) => type === 'level_stats')),
+            ...credits((level.sequence as AnyObj[]).find(({ type }) => type === 'level_stats')),
             ...(program.black === undefined ? [] : [{ type: 'display_picture', credit: true, fade_in_time: 0, display_time: program.black, fade_out_time: 0 }]),
             { ...event, background_path: behind },
         ]));

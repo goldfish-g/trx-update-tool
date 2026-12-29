@@ -122,6 +122,11 @@ lines.push(
     ...combined.map((entry) => `    ${JSON.stringify(entry).replace(/,/g, ', ').replace(/"/g, "'")},`),
     '];',
     '',
+    '/** Where TRX has the capitals of the Russian alphabet, the same in every game. */',
+    'export const CYRILLIC_PLACES: Record<string, number> = {',
+    `    ${[...'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ'].map((letter) => `${letter}: ${places.get(letter)}`).join(', ')},`,
+    '};',
+    '',
 );
 writeFileSync('client/src/converter/glyphs.generated.ts', lines.join('\n'));
 console.log(`read the fonts of ${read[1]} TR1, ${read[2]} TR2 and ${read[3]} TR3 levels, and ${combined.length} combined characters`);

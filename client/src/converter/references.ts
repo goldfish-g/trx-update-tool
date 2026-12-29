@@ -261,7 +261,7 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
         for (const event of entry.sequence) {
             if (!isObject(event)) continue;
             if (event.type === 'loading_screen' || event.type === 'display_picture') respell(event, 'path', 'images/', IMAGE);
-            if (event.type === 'total_stats') respell(event, 'background_path', 'images/', IMAGE);
+            if (event.type === 'total_stats' || event.type === 'level_stats') respell(event, 'background_path', 'images/', IMAGE);
         }
     }
 

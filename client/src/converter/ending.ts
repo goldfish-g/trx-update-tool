@@ -138,6 +138,21 @@ export function closeAfterLastLevel(
         level.sequence = [...level.sequence.filter((event) => !isObject(event) || (event.type !== 'level_stats' && event.type !== 'level_complete')), { type: 'exit_to_title' }];
         file.data = new TextEncoder().encode(JSON.stringify(flow, null, 4));
     }
+    // Where home is all there is, a new game finds no first level: the program closes.
+    if (builtIn.length > 0 && levels.length > 0 && levels.every((level) => isObject(level) && level.type === 'gym')) {
+        addToGameScript(files, modDir, gameScript, [
+            'do',
+            '  -- Lara\'s home is all there is. A new game closes, as it does on a PC, where',
+            '  -- the program does not find its first level.',
+            '  local trx = _G.trx',
+            '  trx.game.start_new_game = function()',
+            '    trx.game.exit_game()',
+            '  end',
+            'end',
+            '',
+        ].join('\n'));
+        return none;
+    }
     // A program whose first level is missing closes at once. Where both start, the way through ours leads from one to the other.
     const [played, another] = builtIn.filter(([first]) => brought.has(first!));
     if (another !== undefined) return none;
