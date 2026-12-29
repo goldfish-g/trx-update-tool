@@ -46,6 +46,15 @@ const READS_ADD_ON: Read = { before: [0x49, 0x75, 0xed, 0x8b, 0x0c, 0xad], behin
 const READS_THIRD: Read = { before: [0x66, 0x8b, 0x04, 0x45], behind: [0x66, 0x3b, 0xc6, 0x74], width: 2 };
 const READS_COMMUNITY: Read = { before: [0x0f, 0xb7, 0x04, 0x45], behind: [0x66, 0x85, 0xc0, 0x74], width: 2 };
 
+/** What stands before that list in the program of Tomb Raider I for DOS: the end of a list of the numbers 0 to 21. */
+const DOS_BEFORE = [0x12, 0, 0x13, 0, 0x14, 0, 0x15, 0, 0xff, 0xff];
+
+/** So many numbers of the list the program for DOS has built in, or null where this is another one. */
+function builtInForDOS(program: Uint8Array, count: number): number[] | null {
+    const start = findBytes(program, Uint8Array.from(DOS_BEFORE)) + DOS_BEFORE.length;
+    return start < DOS_BEFORE.length || start + count > program.length ? null : [...new Int8Array(program.slice(start, start + count).buffer)];
+}
+
 /** So many numbers of the list a program for Windows has built in, or null where this is another one. */
 function builtIn(program: Uint8Array, { before, behind, width }: Read, count: number): number[] | null {
     const view = new DataView(program.buffer, program.byteOffset, program.byteLength);
@@ -81,10 +90,11 @@ const stem = (path: unknown): string => String(path).replace(/^.*[\\/]|\.[^.]+$/
 
 function said(gameVersion: number, upload: readonly MappedFile[], script: ReturnType<typeof parseTR2Script>): Said | null {
     if (gameVersion === 1) {
-        // Nobody changed them in a program for DOS, which a PC of today does not start where the other is there.
+        // A PC of today does not start the program for DOS where the other is there. The demo of 1996 has 2 for the second level (TRCustoms 2492).
         const programs = programsOf(upload);
         const levels = [[ORIGINAL, READS_FIRST], [ADD_ON, READS_ADD_ON]].flatMap(([list, reads]) => {
-            const own = first(programs, (program) => builtIn(program, reads as Read, Object.keys(list!).length));
+            const count = Object.keys(list!).length;
+            const own = first(programs, (program) => builtIn(program, reads as Read, count)) ?? (list === ORIGINAL ? first(programs, (program) => builtInForDOS(program, count)) : null);
             return Object.entries(list!).map(([name, number], i) => [name, own?.[i] ?? number as number] as const);
         });
         return { levels: Object.fromEntries(levels), all: 0, within: [] };
