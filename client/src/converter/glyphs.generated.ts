@@ -609,3 +609,8 @@ export const COMBINED_GLYPHS: [number, number, number, number, number, string][]
     [595, 24, 126, 0, 0, 'top'],
     [596, 50, 126, 0, 0, 'top'],
 ];
+
+/** Where TRX has the capitals of the Russian alphabet, the same in every game. */
+export const CYRILLIC_PLACES: Record<string, number> = {
+    А: 458, Б: 459, В: 460, Г: 461, Д: 462, Е: 463, Ж: 464, З: 465, И: 466, Й: 467, К: 468, Л: 469, М: 470, Н: 471, О: 472, П: 473, Р: 474, С: 475, Т: 476, У: 477, Ф: 478, Х: 479, Ц: 480, Ч: 481, Ш: 482, Щ: 483, Ъ: 484, Ы: 485, Ь: 486, Э: 487, Ю: 488, Я: 489,
+};
