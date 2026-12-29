@@ -197,9 +197,45 @@ function detectRoot(entries: readonly MappedFile[]): string {
     return bestRoot;
 }
 
+/**
+ * The directory the game is in, with its slash, and the files that do not
+ * belong to it. An archive can bring a game for Windows and for a Mac, each
+ * with all its files (TRCustoms 2315). The one with the Windows program is the
+ * game then: it is the one the converter knows, and a Mac's pictures are in a
+ * format TRX cannot read. Of the other only a level stays that the Windows one
+ * lacks: a save knows its level by the place in the list, and the script is the
+ * same for both.
+ */
+function gameFolders(entries: readonly MappedFile[]): { root: string; isLeftOut: (path: string) => boolean } {
+    const root = detectRoot(entries);
+    const paths = entries.map(({ path }) => path.replace(/\\/g, '/'));
+    const levels = new Map<string, Set<string>>();
+    for (const path of paths) {
+        const [, folder, name] = /^(.*\/)?datag?\/([^/.][^/]*\.(?:phd|tub|tr2))$/i.exec(path) ?? [];
+        if (name !== undefined) levels.set(folder ?? '', (levels.get(folder ?? '') ?? new Set()).add(name.toLowerCase()));
+    }
+    const hasProgram = (folder: string): boolean => paths.some((path) => path.startsWith(folder) && /^[^/]+\.exe$/i.test(path.slice(folder.length)));
+    // The same game: one of the two has every level of the other. A title level alone says nothing, most games have one.
+    const isCopyOf = (folder: string, other: string): boolean => {
+        const [fewer, more] = [levels.get(folder) ?? new Set<string>(), levels.get(other) ?? new Set<string>()].sort((a, b) => a.size - b.size);
+        return [...fewer].some((name) => !/^title\./.test(name)) && [...fewer].every((name) => more.has(name));
+    };
+    const only = { root, isLeftOut: () => false };
+    if (hasProgram(root)) return only;
+    const windows = [...levels.keys()].find((folder) => hasProgram(folder) && isCopyOf(folder, root));
+    if (windows === undefined) return only;
+    const copies = [...levels.keys()].filter((folder) => !windows.startsWith(folder) && !hasProgram(folder) && isCopyOf(folder, windows));
+    const isLeftOut = (path: string): boolean => {
+        const copy = copies.find((folder) => path.startsWith(folder));
+        const level = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+        return copy !== undefined && !(levels.get(copy)?.has(level) && !levels.get(windows)?.has(level));
+    };
+    return { root: windows, isLeftOut };
+}
+
 /** The directory of an archive the game is in, with its slash: beside its program, or where the files for it are laid out. */
 export function archiveRoot(entries: readonly MappedFile[]): string {
-    return laidOutGame(entries)?.root ?? detectRoot(entries);
+    return laidOutGame(entries)?.root ?? gameFolders(entries).root;
 }
 
 /** What the whole archive holds, which decides where some of its files go. */
@@ -389,6 +425,7 @@ function inOwnLetters(data: Uint8Array): boolean {
 function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
     const game = laidOutGame(entries);
     const root = archiveRoot(entries);
+    const isLeftOut = game === null ? gameFolders(entries).isLeftOut : () => false;
     // Tomb Raider III Community Edition plays The Lost Artifact from datag/
     // and pixg/, in place of data/ and pix/. A game laid out that way is the
     // expansion, and those are its files.
@@ -405,6 +442,7 @@ function mapFiles(entries: MappedFile[], modId: string): MappedFile[] {
     for (let i = 0; i < entries.length; i++) {
         const rawPath = entries[i].path;
         const data = entries[i].data;
+        if (isLeftOut(rawPath.replace(/\\/g, '/'))) continue;
 
         let relPath = relativePath(rawPath, root);
         if (gold) {
