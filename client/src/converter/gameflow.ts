@@ -56,10 +56,11 @@ function cutsceneInjections(scene: string | null, gameVersion: number): string[]
 
 // The levels tombati.exe and Unfinished Business play, in the order the
 // programs have built in. Their games have no script that says it.
-const TR1_LEVELS = [
-    'gym', 'level1', 'level2', 'level3a', 'level3b', 'level4', 'level5', 'level6', 'level7a', 'level7b',
-    'level8a', 'level8b', 'level8c', 'level10a', 'level10b', 'level10c', 'egypt', 'cat', 'end', 'end2',
-];
+export const TR1_PROGRAM_LEVELS = [
+    ['level1', 'level2', 'level3a', 'level3b', 'level4', 'level5', 'level6', 'level7a', 'level7b', 'level8a', 'level8b', 'level8c', 'level10a', 'level10b', 'level10c'],
+    ['egypt', 'cat', 'end', 'end2'],
+] as const;
+const TR1_LEVELS: string[] = ['gym', ...TR1_PROGRAM_LEVELS.flat()];
 
 // The music those two programs start a level with, also built in, and the track they
 // play at the title. The same table stands in every tombati.exe and tomb.exe sent with a level.
