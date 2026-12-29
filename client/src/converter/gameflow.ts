@@ -304,7 +304,10 @@ async function buildGameflow(
         const gameflow = parseJSON5(gfText) as AnyObj;
 
         let gfDirty = false;
-        if (!gameflow.main_menu_picture) {
+        // TRX shows a title that names no picture as the level it is, such as a
+        // flight through rooms made for it (TRCustoms 3985). The original's
+        // picture is only for a game that brings no title level either.
+        if (!gameflow.main_menu_picture && typeof gameflow.title?.path !== 'string') {
             const tplText = getTemplate(templateMod, 'gameflow.json5');
             const tplGf = parseJSON5(tplText) as AnyObj;
             gameflow.main_menu_picture = tplGf.main_menu_picture;
