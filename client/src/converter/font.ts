@@ -167,8 +167,8 @@ const OLD_ACCENTS = [67, 69, 70, 77];
 /** Where TRX has a circumflex to set on a letter, and where the old games have theirs. */
 const CIRCUMFLEX = 120;
 const OLD_CIRCUMFLEX = 69;
-/** No accent is as wide. */
-const WIDEST_ACCENT = 32;
+/** What is larger is no accent. */
+const LARGEST_ACCENT = [12, 8];
 
 /** TRX's sprite at a place in its font, as its 32-bit pages show it. */
 function fontGlyph(font: Font, index: number): Glyph {
@@ -198,7 +198,7 @@ function looksLike(print: { shape: string; colour: number[] }, shape: string, co
 /** Whether a font has no such accent: TRX's for Tomb Raider III has the name of each written out in its place, "\{acute accent}". */
 function isWrittenOut(font: Font, accent: number): boolean {
     const view = new DataView(font.sprites.data.buffer, font.sprites.data.byteOffset, font.sprites.data.byteLength);
-    return (view.getUint16((font.first + accent) * 16 + 4, true) + 1) >> 8 > WIDEST_ACCENT;
+    return (view.getUint16((font.first + accent) * 16 + 4, true) + 1) >> 8 > LARGEST_ACCENT[0];
 }
 
 /**
@@ -306,9 +306,9 @@ function spritesOf(own: Map<number, Glyph>, font: Font): Map<number, Sprite> {
         // Where neither TRX nor the level has the accent, the character stays as TRX draws it. The level's
         // is cut to what shows, so it stands a line higher.
         const mark = lacking && accent === CIRCUMFLEX ? OLD_CIRCUMFLEX : accent;
-        if (lacking && !sprites.has(mark)) continue;
+        const accentSprite = lacking ? sprites.get(mark) : at(mark);
+        if (lacking && !(accentSprite && accentSprite.width <= LARGEST_ACCENT[0] && accentSprite.height <= LARGEST_ACCENT[1])) continue;
         const letterSprite = at(letter);
-        const accentSprite = at(mark);
         if (letterSprite && accentSprite) sprites.set(place, combine(letterSprite, accentSprite, offsetX, offsetY - (lacking ? 1 : 0), align));
     }
     return sprites;
