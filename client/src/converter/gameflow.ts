@@ -393,7 +393,7 @@ async function buildGameflow(
                 let titlePath: string | null = null;
                 for (let i = 0; i < scriptInfo.titleFiles.length; i++) {
                     const base = baseName(scriptInfo.titleFiles[i]);
-                    if (/\.(tr2|phd|tub)$/.test(base)) {
+                    if (/\.(tr2|phd|tub)$/.test(base) || uploaded[base]?.path.startsWith(modPrefix + 'levels/')) {
                         titlePath = base;
                         break;
                     }
