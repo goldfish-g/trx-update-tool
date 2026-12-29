@@ -4,13 +4,20 @@
 // level there is and then close, as they cannot open the next. So does the
 // converted game, through a few lines of its game script. TR1X, TR2X and TRX
 // close as well where a level ends with a scene that is missing, the original
-// programs pass over it.
+// programs of II and III pass over it.
+//
+// A Tomb Raider I game has no script. Its program has the list of levels built
+// in, with a scene after some of them, and closes at the first of these files
+// that is missing, a scene as well. Lara's home is no part of the list: it
+// leads back to the title, without statistics.
 //
 // Where the original's levels stand behind the last one, they stay in the
 // list and are fetched (references.ts): a save made in one of them, when the
 // game still went on into them, loads as before. Nothing leads to them.
 
 import { BASE_GAME_FILES } from './basefiles.generated.ts';
+import { madeForOriginal, names } from './engine.ts';
+import { TR1_PROGRAM_LEVELS } from './gameflow.ts';
 import { parseJSON5 } from './json5.ts';
 import { wayKey, type WaysOn } from './legacy.ts';
 import { GAME_ENDS } from './references.ts';
@@ -37,6 +44,26 @@ export function goesIntoTheOriginal(upload: readonly MappedFile[]): boolean {
     if (!upload.some((file) => /\.exe$/i.test(file.path) && !/(setup|config|install|unins)[^\\/]*$/i.test(file.path))) return true;
     return upload.some((file) => TEXT.test(file.path) && file.data.length < 1e6
         && INTO_DATA.test(new TextDecoder('latin1').decode(file.data).replace(/\0/g, '').replace(/<\/?[a-z!][^<>]{0,300}>/gi, ' ')));
+}
+
+/** The scenes Tomb Raider I plays after a level, and whether the statistics of that level come first. */
+const TR1_SCENES: Record<string, { scene: string; afterStats: boolean }> = {
+    'level3b.phd': { scene: 'cut1.phd', afterStats: false },
+    'level7b.phd': { scene: 'cut2.phd', afterStats: false },
+    'level10a.phd': { scene: 'cut3.phd', afterStats: true },
+    'level10b.phd': { scene: 'cut4.phd', afterStats: false },
+};
+
+/**
+ * The lists of levels the Tomb Raider I programs that come with a game have
+ * built in: that of the game, of its add-on, or both. None where the title
+ * level is missing, as such a game starts only in the player's own copy of the
+ * original, where its levels are.
+ */
+function levelsBuiltIn(upload: readonly MappedFile[]): string[][] {
+    if (!upload.some(({ path }) => fileName(path) === 'title.phd')) return [];
+    const programs = upload.filter(({ path }) => /\.exe$/i.test(path));
+    return TR1_PROGRAM_LEVELS.map((list) => list.map((name) => `${name}.phd`)).filter((list) => programs.some((program) => list.every((name) => names(program, `data\\${name}`))));
 }
 
 /** A level in the order of play: its file, its place in the list, and whether the game ends by itself after it. */
@@ -105,7 +132,22 @@ export function closeAfterLastLevel(
     const order: Step[] = [];
     /** The first level that ends with a missing scene, by its place in the order. */
     let sceneAt = -1;
-    if (script) {
+    const builtIn = gameVersion === 1 && madeForOriginal(upload) ? levelsBuiltIn(upload) : [];
+    for (const level of levels) {
+        if (builtIn.length === 0 || !isObject(level) || level.type !== 'gym' || !Array.isArray(level.sequence)) continue;
+        level.sequence = [...level.sequence.filter((event) => !isObject(event) || (event.type !== 'level_stats' && event.type !== 'level_complete')), { type: 'exit_to_title' }];
+        file.data = new TextEncoder().encode(JSON.stringify(flow, null, 4));
+    }
+    // A program whose first level is missing closes at once. Where both start, the way through ours leads from one to the other.
+    const [played, another] = builtIn.filter(([first]) => brought.has(first!));
+    if (another !== undefined) return none;
+    if (played !== undefined) {
+        played.forEach((name, i) => {
+            order.push({ name, place: levels.findIndex((level) => isObject(level) && fileName(level.path) === name), ends: i === played.length - 1 });
+            const scene = TR1_SCENES[name]?.scene;
+            if (sceneAt < 0 && brought.has(name) && scene !== undefined && !brought.has(scene)) sceneAt = i;
+        });
+    } else if (script) {
         for (const number of script.newGame) {
             const name = fileName(script.filenames[number]);
             order.push({ name, place: levels.findIndex((level) => isObject(level) && level.type !== 'gym' && fileName(level.path) === name), ends: endsGame(script.sequences[number] ?? []) });
@@ -126,7 +168,7 @@ export function closeAfterLastLevel(
     }
     const there = order.map(({ name, place }) => place >= 0 && brought.has(name));
     /** Beside the original, what is missing here may be there. */
-    const inOriginal = (name: string): boolean => name in (BASE_GAME_FILES[gameVersion]?.levels ?? {}) && goesIntoTheOriginal(upload);
+    const inOriginal = (name: string): boolean => played === undefined && name in (BASE_GAME_FILES[gameVersion]?.levels ?? {}) && goesIntoTheOriginal(upload);
     let closing: Step[] = [];
     const at = there.lastIndexOf(true);
     if (at >= 0 && at < order.length - 1 && !order[at].ends && !inOriginal(order[at + 1].name)) {
@@ -142,10 +184,11 @@ export function closeAfterLastLevel(
     if (sceneAt >= 0) {
         const level = levels[order[sceneAt].place] as AnyObj;
         const events = level.sequence as unknown[];
-        if (!inOriginal(events.map(missingScene).find((name) => name !== null)!)) {
+        const built = played === undefined ? undefined : TR1_SCENES[order[sceneAt].name];
+        if (!inOriginal(built?.scene ?? events.map(missingScene).find((name) => name !== null)!)) {
             // An own level behind it is only for the saves made there.
             closing = [order[sceneAt], ...closing.filter((entry) => entry !== order[sceneAt])];
-            level.sequence = events.filter((event) => missingScene(event) === null);
+            level.sequence = events.filter((event) => missingScene(event) === null && (built?.afterStats !== false || !isObject(event) || event.type !== 'level_stats'));
             file.data = new TextEncoder().encode(JSON.stringify(flow, null, 4));
         }
     }
