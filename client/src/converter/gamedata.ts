@@ -205,15 +205,20 @@ function detectRoot(entries: readonly MappedFile[]): string {
  * format TRX cannot read. Of the other only a level stays that the Windows one
  * lacks: a save knows its level by the place in the list, and the script is the
  * same for both.
+ *
+ * A directory without a level is not the game while another has some: an old
+ * game that runs in DOSBox can bring that one's manuals and settings in
+ * directories named like a game's (TRCustoms 2235 and sixteen more).
  */
 function gameFolders(entries: readonly MappedFile[]): { root: string; isLeftOut: (path: string) => boolean } {
-    const root = detectRoot(entries);
     const paths = entries.map(({ path }) => path.replace(/\\/g, '/'));
     const levels = new Map<string, Set<string>>();
     for (const path of paths) {
         const [, folder, name] = /^(.*\/)?datag?\/([^/.][^/]*\.(?:phd|tub|tr2))$/i.exec(path) ?? [];
         if (name !== undefined) levels.set(folder ?? '', (levels.get(folder ?? '') ?? new Set()).add(name.toLowerCase()));
     }
+    const detected = detectRoot(entries);
+    const root = levels.size === 0 || levels.has(detected) ? detected : [...levels].reduce((most, next) => (next[1].size > most[1].size ? next : most))[0];
     const hasProgram = (folder: string): boolean => paths.some((path) => path.startsWith(folder) && /^[^/]+\.exe$/i.test(path.slice(folder.length)));
     // The same game: one of the two has every level of the other. A title level alone says nothing, most games have one.
     const isCopyOf = (folder: string, other: string): boolean => {
