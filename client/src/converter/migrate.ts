@@ -98,9 +98,11 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
         notes.push(`Made for TRX 1.${guess.release} (from ${guess.from}).`);
     }
 
-    // Tomb Raider II and III have a script, but a level can come without one.
+    // Tomb Raider II and III have a script, and Tomb Raider I has it in its
+    // program, but a level can come without either.
     const script = files.some((f) => f.path === `games/${options.modDir}/tombpc.dat`);
-    const scriptless = options.gameVersion !== 1 && !script && madeForOriginal(options.upload);
+    const scriptless = !script && madeForOriginal(options.upload)
+        && (options.gameVersion !== 1 || !options.upload.some((f) => /\.exe$/i.test(f.path)));
 
     const music = files.find((f) => f.path === `games/${options.modDir}/${MUSIC_NOTE}`);
     if (music && scriptless) {

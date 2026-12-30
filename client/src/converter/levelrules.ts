@@ -415,7 +415,7 @@ export function applyLevelRules(
     const prefix = `games/${modDir}/`;
     const notes: string[] = [];
     const tombpc = files.find((f) => f.path === prefix + 'tombpc.dat');
-    const classic = tombpc !== undefined || scriptless || madeForEngineBeforeTRX(files, prefix);
+    const classic = tombpc !== undefined || (scriptless && gameVersion !== 1) || madeForEngineBeforeTRX(files, prefix);
     const applies = (removedIn: number, classicOnly = false) =>
         classic || (!classicOnly && release !== null && release < removedIn);
 
@@ -451,7 +451,8 @@ export function applyLevelRules(
         data.set(levelKey(file.path), level);
         levelFiles.set(levelKey(file.path), file);
         // TRX 1.11: an end-level trigger's parameter names the next level.
-        if (applies(11)) {
+        // In a level on its own that is the level itself, or none.
+        if (applies(11) || scriptless) {
             const copy = file.data.slice();
             const way = ways[levelKey(file.path)];
             const n = setEndLevelParameters(copy, level, way === undefined ? 0 : way + 1);
