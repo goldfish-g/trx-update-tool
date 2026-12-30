@@ -1,6 +1,7 @@
 import type { MappedFile } from './types.ts';
 import { parseJSON5 } from './json5.ts';
 import { parseTR2Script, tr2RealTrack } from './tombpc.ts';
+import { originalLevel } from './originalscript.ts';
 import { readLetters } from './oldtext.ts';
 import { readLevel, remapMusicTriggers } from './level.ts';
 import { getTemplate, getTemplateFiles, getCfgFile } from '../templates/index.ts';
@@ -22,11 +23,11 @@ type AnyObj = Record<string, any>;
 export const MUSIC_NOTE = '_meta/music_renumbered';
 
 // Lara's home in each game, which the passport offers apart from the levels
-// a new game plays.
-const HOME_LEVELS: Record<string, boolean> = {
-    'gym.phd': true,
-    'assault.tr2': true,
-    'house.tr2': true,
+// a new game plays. The house.tr2 of Tomb Raider II is its last level.
+const HOME_LEVELS: Record<number, string> = {
+    1: 'gym.phd',
+    2: 'assault.tr2',
+    3: 'house.tr2',
 };
 
 // What the cutscenes of TRX's own games load. Lara acts in them by the
@@ -143,6 +144,23 @@ function endBeforeCopies(levels: AnyObj[], copies: AnyObj[]): void {
     const last = levels.filter((level) => !copies.includes(level)).pop();
     const events: AnyObj[] = (last?.sequence ?? []).slice();
     if (last && events.pop()?.type === 'level_complete') last.sequence = [...events, { type: 'exit_to_title' }];
+}
+
+/** Renumbers the music the levels' triggers play to the files tomb2.exe played for it, and keeps how many did for the note. */
+function renumberMusic(files: MappedFile[], modPrefix: string): void {
+    let triggers = 0;
+    for (const file of files) {
+        if (!/\/(levels|cuts)\/[^/]+\.tr2$/i.test(file.path)) continue;
+        const level = readLevel(file.data);
+        if (level === null) continue;
+        const copy = file.data.slice();
+        const n = remapMusicTriggers(copy, level, tr2RealTrack);
+        if (n > 0) {
+            file.data = copy;
+            triggers += n;
+        }
+    }
+    files.push({ path: modPrefix + MUSIC_NOTE, data: new TextEncoder().encode(String(triggers)) });
 }
 
 /**
@@ -572,21 +590,7 @@ async function buildGameflow(
                 // plays as they stand (tombpc.ts tr2RealTrack): both are
                 // renumbered to the files, and the game's own music keeps
                 // the names the original engine looked it up by.
-                if (gameVersion === 2) {
-                    let triggers = 0;
-                    for (const file of result) {
-                        if (!/\/(levels|cuts)\/[^/]+\.tr2$/i.test(file.path)) continue;
-                        const level = readLevel(file.data);
-                        if (level === null) continue;
-                        const copy = file.data.slice();
-                        const n = remapMusicTriggers(copy, level, tr2RealTrack);
-                        if (n > 0) {
-                            file.data = copy;
-                            triggers += n;
-                        }
-                    }
-                    result.push({ path: modPrefix + MUSIC_NOTE, data: new TextEncoder().encode(String(triggers)) });
-                }
+                if (gameVersion === 2) renumberMusic(result, modPrefix);
                 // The original engine drew Lara from her levels.
                 dressClassicGame(result, modDir, gameVersion);
                 return result;
@@ -632,12 +636,13 @@ async function buildGameflow(
         entry.path = filename;
         entry.lara_outfit = defaultOutfit;
         if (gameVersion === 1) entry.music_track = TR1_MUSIC[filename.replace(/\.[^.]+$/, '').toLowerCase()] ?? 0;
+        else entry.music_track = originalLevel(gameVersion, filename).music;
         // On a PC the game's own script plays such a level, and its third one, Bartoli's
         // Hideout, is the only one that script gives a sunset.
         if (gameVersion === 2 && filename.toLowerCase() === 'venice.tr2') {
             entry.sequence.unshift({ type: 'enable_sunset' });
         }
-        if (HOME_LEVELS[filename.toLowerCase()]) {
+        if (HOME_LEVELS[gameVersion] === filename.toLowerCase()) {
             entry.type = 'gym';
         }
         return entry;
@@ -648,6 +653,9 @@ async function buildGameflow(
     if (modTitle) {
         gameflow.name = modTitle;
     }
+    // The triggers of such a level have the numbers of tomb2.exe as well.
+    if (gameVersion === 2) renumberMusic(result, modPrefix);
+
     const gameflowJson = JSON.stringify(gameflow, null, 4);
     const gameflowData = new TextEncoder().encode(gameflowJson);
     const gameflowPath = modPrefix + 'gameflow.json5';
