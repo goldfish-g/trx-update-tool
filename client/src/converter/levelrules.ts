@@ -399,8 +399,9 @@ function madeForEngineBeforeTRX(files: MappedFile[], prefix: string): boolean {
 /**
  * Writes the original engine's rules into the scripts of a game, for the
  * TRX release it was made for (null: a game built from the original data).
- * `scriptless` says that it came as its level files alone, which the
- * original game's own script plays on a PC.
+ * `original` says that it was made for the original program, `scriptless`
+ * that it came as its level files alone, which the original game's own
+ * script plays on a PC.
  */
 export function applyLevelRules(
     files: MappedFile[],
@@ -411,6 +412,7 @@ export function applyLevelRules(
     conditions: GameConditions | null,
     ways: WaysOn = {},
     scriptless = false,
+    original = scriptless,
 ): LevelRules {
     const prefix = `games/${modDir}/`;
     const notes: string[] = [];
@@ -451,8 +453,8 @@ export function applyLevelRules(
         data.set(levelKey(file.path), level);
         levelFiles.set(levelKey(file.path), file);
         // TRX 1.11: an end-level trigger's parameter names the next level.
-        // In a level on its own that is the level itself, or none.
-        if (applies(11) || scriptless) {
+        // Tomb Raider I has no script to tell a game made for the original by.
+        if (applies(11) || original) {
             const copy = file.data.slice();
             const way = ways[levelKey(file.path)];
             const n = setEndLevelParameters(copy, level, way === undefined ? 0 : way + 1);

@@ -101,7 +101,8 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     // Tomb Raider II and III have a script, and Tomb Raider I has it in its
     // program, but a level can come without either.
     const script = files.some((f) => f.path === `games/${options.modDir}/tombpc.dat`);
-    const scriptless = !script && madeForOriginal(options.upload)
+    const original = madeForOriginal(options.upload);
+    const scriptless = !script && original
         && (options.gameVersion !== 1 || !options.upload.some((f) => /\.exe$/i.test(f.path)));
 
     const music = files.find((f) => f.path === `games/${options.modDir}/${MUSIC_NOTE}`);
@@ -122,7 +123,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...scripts.notes);
     notes.push(...await migrateOutfits(scripts.files, options.modDir, guess.release, options.gameVersion));
     const conditions = gameConditions(scripts.files, options.modDir, options.gameVersion, options.upload);
-    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions, ways, scriptless);
+    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions, ways, scriptless, original);
     notes.push(...rules.notes);
     const data = await migrateDataFiles(rules.files, options.modDir, options.gameVersion, guess.release);
     notes.push(...data.notes);
