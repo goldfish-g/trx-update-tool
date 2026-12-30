@@ -16,6 +16,7 @@ import { BASE_FILES } from '../templates/base/index.ts';
 import { parseJSON5 } from './json5.ts';
 import { LEGACY_MARKER, type WaysOn } from './legacy.ts';
 import { readLevel, readLevelObjects, setEndLevelParameters, type LevelData } from './level.ts';
+import { originalLevel } from './originalscript.ts';
 import { parseTR2Script } from './tombpc.ts';
 import type { BaseGame } from './basegame.ts';
 import type { GameConditions } from './weather.ts';
@@ -398,6 +399,8 @@ function madeForEngineBeforeTRX(files: MappedFile[], prefix: string): boolean {
 /**
  * Writes the original engine's rules into the scripts of a game, for the
  * TRX release it was made for (null: a game built from the original data).
+ * `scriptless` says that it came as its level files alone, which the
+ * original game's own script plays on a PC.
  */
 export function applyLevelRules(
     files: MappedFile[],
@@ -407,11 +410,12 @@ export function applyLevelRules(
     base: BaseGame,
     conditions: GameConditions | null,
     ways: WaysOn = {},
+    scriptless = false,
 ): LevelRules {
     const prefix = `games/${modDir}/`;
     const notes: string[] = [];
     const tombpc = files.find((f) => f.path === prefix + 'tombpc.dat');
-    const classic = tombpc !== undefined || madeForEngineBeforeTRX(files, prefix);
+    const classic = tombpc !== undefined || scriptless || madeForEngineBeforeTRX(files, prefix);
     const applies = (removedIn: number, classicOnly = false) =>
         classic || (!classicOnly && release !== null && release < removedIn);
 
@@ -428,7 +432,7 @@ export function applyLevelRules(
         const gameflow = files.find((f) => f.path === prefix + 'gameflow.json5');
         const doc = gameflow ? parseJSON5(decoder.decode(gameflow.data)) as AnyObj : null;
         (Array.isArray(doc?.levels) ? doc!.levels : []).forEach((level: AnyObj, i: number) => {
-            if (typeof level.path === 'string') numbers.set(levelKey(level.path), i);
+            if (typeof level.path === 'string') numbers.set(levelKey(level.path), scriptless ? originalLevel(gameVersion, level.path).number : i);
         });
         for (const entry of [doc?.cutscenes, doc?.demos].flat()) {
             if (typeof entry?.path === 'string') names.add(levelKey(entry.path));

@@ -98,8 +98,15 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
         notes.push(`Made for TRX 1.${guess.release} (from ${guess.from}).`);
     }
 
+    // Tomb Raider II and III have a script, but a level can come without one.
+    const script = files.some((f) => f.path === `games/${options.modDir}/tombpc.dat`);
+    const scriptless = options.gameVersion !== 1 && !script && madeForOriginal(options.upload);
+
     const music = files.find((f) => f.path === `games/${options.modDir}/${MUSIC_NOTE}`);
-    if (music) {
+    if (music && scriptless) {
+        const n = Number(new TextDecoder().decode(music.data));
+        if (n > 0) notes.push(`Renumbered the music ${n} level trigger${n === 1 ? ' plays' : 's play'} to the files the original engine played for it, as TRX numbers music.`);
+    } else if (music) {
         const n = Number(new TextDecoder().decode(music.data));
         notes.push(n > 0
             ? `Renumbered the music its script and ${n} level trigger${n === 1 ? '' : 's'} play to the files the original engine played for them, as TRX numbers music.`
@@ -113,7 +120,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...scripts.notes);
     notes.push(...await migrateOutfits(scripts.files, options.modDir, guess.release, options.gameVersion));
     const conditions = gameConditions(scripts.files, options.modDir, options.gameVersion, options.upload);
-    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions, ways);
+    const rules = applyLevelRules(scripts.files, options.modDir, options.gameVersion, guess.release, base, conditions, ways, scriptless);
     notes.push(...rules.notes);
     const data = await migrateDataFiles(rules.files, options.modDir, options.gameVersion, guess.release);
     notes.push(...data.notes);
@@ -137,8 +144,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...pictures.notes);
     notes.push(...await settleSingleLevels(data.files, options.modDir, options.upload));
     if (options.gameVersion === 2) {
-        const tombpc = data.files.some((f) => f.path === `games/${options.modDir}/tombpc.dat`);
-        const soundtrack = splitCdAudio(data.files, options.modDir, tombpc);
+        const soundtrack = splitCdAudio(data.files, options.modDir, script || scriptless);
         data.files = soundtrack.files;
         notes.push(...soundtrack.notes);
     }
