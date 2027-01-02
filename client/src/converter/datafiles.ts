@@ -638,6 +638,10 @@ function mergeCatalog(file: string, own: string, game: string, release: number, 
         const at = byNum.get(row.num);
         if (at !== undefined && !aliases) {
             lines[at] = line;
+            // A track has one number, the one in the last line with its name.
+            if (file === 'catalog_music.csv') {
+                for (let i = at + 1; i < lines.length; i++) if (parseCatalog(lines[i]!)[0]?.name === name) lines[i] = '';
+            }
         } else {
             added.push(line);
         }
@@ -707,10 +711,10 @@ export async function migrateDataFiles(
         const rel = file.path.slice(prefix.length);
         const name = baseName(rel);
 
-        // Injections, catalogs, weapons and the ring as TRX shipped them.
+        // Injections, catalogs, weapons, the ring and the poses as TRX shipped them.
         const kind = /^injections\/[^/]+\.bin$/.test(rel) ? 'injection'
             : /^catalog_[a-z_]+\.csv$/.test(rel) ? 'catalog'
-            : rel === 'weapons.json5' || rel === 'inv_ring.json5' ? 'data'
+            : rel === 'weapons.json5' || rel === 'inv_ring.json5' || rel === 'poses.json5' ? 'data'
             : null;
         const animCatalog = kind === 'catalog' && ANIM_CATALOGS.has(name);
         if (animCatalog && ownAnims) {
