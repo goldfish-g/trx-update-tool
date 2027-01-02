@@ -5,9 +5,9 @@
 // bright as "flat". That one is the original PC program's, and was the only one
 // TRX had before.
 //
-// A game made for the original program starts with flat, as its builder saw it.
-// It is a setting the game comes with, which its players may change. In a game
-// made with TRX the builder saw TRX's lighting, and it depends on the release.
+// A game made for the original program starts with flat, as its builder saw it,
+// and so does one made with a TRX before 1.11. It is a setting the game comes
+// with, which its players may change.
 //
 // In Tomb Raider II it is the contrast (rendering.lighting_contrast). The
 // original program lights nothing brighter than its texture is. TRX does up to
@@ -29,8 +29,7 @@
 // flow enforces as it is. A reset is not what the builder saw either, as
 // "saturate" lights Lara and other objects half as much against the rooms. So
 // a brightness or gamma the builder changed keeps the model it was chosen on,
-// which gives the picture they had. One left at TRX's own value says nothing
-// about the look, and the game goes with whatever TRX lights by now.
+// where the game flow enforces it too, which gives the picture they had.
 
 import { hasNewerTR2Main, madeForOriginal } from './engine.ts';
 import { parseJSON5 } from './json5.ts';
@@ -94,9 +93,9 @@ function changesBrightness(settings: AnyObj): boolean {
 
 /**
  * Gives a game the lighting it was made with: a TR2 or TR3 game for the
- * original program to start with, and a TR3 game made with TRX before there
- * were other models for the brightness it enforces, or came with in its
- * settings. Returns the note about it.
+ * original program and a TR3 game made with TRX before there were other models
+ * to start with, and the latter for the brightness it enforces as well. Returns
+ * the note about it.
  */
 export function keepLighting(files: MappedFile[], modDir: string, gameVersion: number, upload: readonly MappedFile[], release: number | null): string[] {
     const light = !madeForOriginal(upload) ? undefined : gameVersion === 2 && hasNewerTR2Main(upload) ? TR2MAIN_LIGHT : PC_LIGHT[gameVersion];
@@ -135,15 +134,17 @@ export function keepLighting(files: MappedFile[], modDir: string, gameVersion: n
         write(flow[0], flow[1], 4);
     }
 
-    // The settings the game came with say it as well: TRX takes a file that
+    // The settings the game starts with say it as well: TRX takes a file that
     // names no lighting model for an old one and resets its gamma, which the
     // game flow may not enforce.
-    const starts = starting !== null && changesBrightness(starting[1]);
-    if (starts) {
-        starting[1].lighting_curve = 'flat';
-        write(starting[0], starting[1], 2);
+    const own = starting?.[1] ?? {};
+    const changes = changesBrightness(own);
+    const settled = enforces || [own, flow?.[1].enforced_config].some((settings) => isObject(settings) && setting(settings, 'rendering', 'lighting_curve') !== undefined);
+    if (changes || !settled) {
+        own.lighting_curve = 'flat';
+        if (starting !== null) write(starting[0], own, 2);
+        else files.push({ path: `games/${modDir}/${STARTING_SETTINGS}`, data: encode(own, 2) });
     }
-    return enforces || starts
-        ? ['Kept the lighting model the game\'s brightness was chosen on (flat), as TRX lights Tomb Raider III twice as bright since 1.11.']
-        : [];
+    if (!enforces && !changes) return settled ? [] : ['Starts with the lighting TRX had before 1.11 (flat), which its players may change. TRX lights Tomb Raider III twice as bright since.'];
+    return ['Kept the lighting model the game\'s brightness was chosen on (flat), as TRX lights Tomb Raider III twice as bright since 1.11.'];
 }
