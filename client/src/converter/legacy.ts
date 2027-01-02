@@ -51,10 +51,13 @@ export const LEGACY_MARKER = '_meta/legacy.json';
 
 const LEGACY_FILE = /^cfg\/((?:tomb[123]main|tr1x|tr2x)_(?:gameflow|strings)[^/]*\.json5)$/;
 // TR1X 4.14, TR2X 1.4 and TRX up to 1.4 kept them in a directory of the
-// game's own in cfg/, beside the ones of the games they shipped with.
-const CFG_GAME_FILE = /^cfg\/(tr\d)\/((?:gameflow|strings)[^/]*\.json5)$/;
+// game's own in cfg/, beside the ones of the games they shipped with. TRX looks
+// there to this day where an archive has no games/, and so for its lists too.
+const CFG_GAME_FILE = /^cfg\/(tr\d)\/((?:gameflow|strings)[^/]*\.json5|catalog_[a-z_]+\.csv|(?:weapons|inv_ring|poses)\.json5)$/;
+/** The first release that took a game's lists from its own directory before cfg/. */
+const OWN_LISTS_SINCE = 3;
 
-/** Where a legacy game flow or strings file goes, or null for any other file. */
+/** Where a legacy game flow, strings file or list beside them goes, or null for any other file. */
 export function legacyPath(lowerRelPath: string): string | null {
     const m = LEGACY_FILE.exec(lowerRelPath);
     if (m) return LEGACY_DIR + m[1];
@@ -1071,6 +1074,18 @@ async function moveTRXGame(
         const copy = { path: to, data: file.data };
         files.push(copy);
         byPath.set(to, copy);
+    }
+    // Its lists beside them, such as the one that names its music, come before
+    // the engine's own in cfg/.
+    const beside = source.gameflow.path.slice(0, -'gameflow.json5'.length);
+    for (const file of engine.release < OWN_LISTS_SINCE ? [] : mapped) {
+        const name = file.path.startsWith(beside) ? file.path.slice(beside.length) : '';
+        if (!/\.csv$|^(?:weapons|inv_ring|poses)\.json5$/.test(name)) continue;
+        const copy = { path: prefix + name, data: file.data };
+        const engines = byPath.get(copy.path);
+        if (engines) files[files.indexOf(engines)] = copy;
+        else files.push(copy);
+        byPath.set(copy.path, copy);
     }
     if (!byPath.has(prefix + 'strings.json5')) {
         write(prefix + 'strings.json5', { levels: levels.map((level) => ({ title: typeof level.path === 'string' ? level.path.replace(/\.[^.]+$/, '') : 'Level' })) });

@@ -320,12 +320,12 @@ function classifyFile(lowerPath: string, _originalRelPath: string, modId: string
     if (ext === '.json5' && /^cfg\/tr\d-level\//.test(lowerPath)) {
         return ownGameflow ? null : prefix + lowerBase;
     }
-    // TRX 1.0 to 1.4 kept a game's catalogs, weapons and inventory ring in
-    // cfg/, where they now go in its own directory. A game laid out for a
+    // TRX 1.0 to 1.4 kept a game's catalogs, weapons, inventory ring and the
+    // poses of the photo mode in cfg/, where they now go in its own directory. A game laid out for a
     // later TRX keeps the ones it has there, and TRX up to 1.12 went on to
     // the engine's cfg/ for those it had not: which those are, only the
     // whole archive tells (mapFiles).
-    const cfgData = /^cfg\/(catalog_[a-z_]+\.csv|weapons\.json5|inv_ring\.json5)$/.exec(lowerPath);
+    const cfgData = /^cfg\/(catalog_[a-z_]+\.csv|(?:weapons|inv_ring|poses)\.json5)$/.exec(lowerPath);
     if (cfgData) {
         return prefix + (laidOutArchive ? CFG_DATA : '') + cfgData[1];
     }

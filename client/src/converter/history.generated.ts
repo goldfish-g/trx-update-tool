@@ -434,6 +434,7 @@ export const STOCK_BLOBS: Record<string, string[]> = {
     "pickup_aid.bin": ["0c10e3043e9ae4ef","4f0b7db2f430a870","644cf3b4146ea6f6","70a36d3f24f20a57","77f51fc2bd1d30fc","7814c8dd15e06b71","87590223f7e664f3","99c57eb3926a5288","a0fcb713bf0a455d","a4ff51c5aef6eb39","ba2c46763215e025","caa6e40c9db98632","cc39eedf0d539c28"],
     "pipeman_sfx.bin": ["1950339492b786ff","a8dd323ac0ed8fd4"],
     "portcullis_sfx.bin": ["95e3b3ed16418728","eef8e673950b409a","ffc535b8e6fa76ce"],
+    "poses.json5": ["0662253f55a753ef","90de7c3c6e1fc3cf","a4a9a0582ccf0369","f4d1589a38899c37"],
     "puna_pickup_meshes.bin": ["0369521c8f8c8d12","1338a2f475913023","f37b80c896687c3d","f6b468241bd9811f"],
     "puna_textures.bin": ["29e97b144c3a8475","4abdfd1d55ee9c9e","ea82163161c44917","f3129f2db1984a45"],
     "purple_crystal.bin": ["17f76b54c4b66f08","348ac6f4058e909b","7dbfef60f626ecef","844df6e80d14d73b","9f28a5735c4b6e29","c87da029d0181e09"],
