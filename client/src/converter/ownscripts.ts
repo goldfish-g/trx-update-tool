@@ -79,9 +79,9 @@ export async function takeOwnScripts(
     const loose = prefix + '_loose/';
     const root = archiveRoot(upload);
     // TRX sorts by the names as written, and runs what ends in .lua, not in .LUA.
-    const written = new Map(upload.map((e) => relativePath(e.path, root)).map((path) => [path.toLowerCase(), path]));
+    const written = new Map(upload.map((e) => [relativePath(e.path, root).toLowerCase(), e]));
     const beside = new Map(files.filter((f) => f.path.startsWith(loose)).map((f) => [f.path.slice(loose.length), f]));
-    const nameOf = (rel: string) => written.get(rel) ?? rel;
+    const nameOf = (rel: string) => (written.has(rel) ? relativePath(written.get(rel)!.path, root) : rel);
     const isTRXs = async (rel: string, file: MappedFile) => await isStock(file) || await isOneOf(file, STOCK_BESIDE[rel]);
     const changed: string[] = [];
 
@@ -123,7 +123,7 @@ export async function takeOwnScripts(
     const ask = [
         ...files.filter(isGameLua).map((f) => decoder.decode(f.data)),
         ...scripts.map(({ src }) => src),
-        ...inFolders.filter(([rel]) => rel.endsWith('.lua')).map(([, f]) => decoder.decode(f.data)),
+        ...inFolders.map(([, f]) => decoder.decode(f.data)),
     ];
     for (let src = ask.pop(); src !== undefined; src = ask.pop()) {
         for (const { text } of strings(src)) {
@@ -166,13 +166,14 @@ export async function takeOwnScripts(
         for (const [other, file] of inFolders) {
             if (folder === null || other === rel || !other.startsWith(folder)) continue;
             moved.add(file);
-            if (other.endsWith('.lua')) {
-                out.push(rewrite(`${at}/${other.slice(folder.length)}`, decoder.decode(file.data), name));
-            } else if (/^[^/]+\.bin$/.test(other.slice(folder.length))) {
-                // An injection the script declares, which TRX looks for beside it first and then in the game's injections/.
-                const to = `${prefix}injections/${other.slice(folder.length)}`;
-                if (!files.some((f) => f.path === to)) out.push({ path: to, data: file.data });
-            }
+            out.push(rewrite(`${at}/${other.slice(folder.length)}`, decoder.decode(file.data), name));
+        }
+        // An injection the script declares, which TRX looks for beside it first and then in the game's injections/.
+        for (const [path, { data }] of written) {
+            const name = folder !== null && path.startsWith(folder) ? path.slice(folder.length) : '';
+            if (!/^[^/]+\.bin$/.test(name) || files.some((f) => f.path === `${prefix}injections/${name}`)) continue;
+            files.filter((f) => f.path === prefix + name && f.data === data).forEach((f) => moved.add(f));
+            out.push({ path: `${prefix}injections/${name}`, data });
         }
     });
     if (list.length > 0) {

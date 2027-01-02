@@ -283,7 +283,7 @@ function classifyFile(lowerPath: string, _originalRelPath: string, modId: string
     // Lua outside a game directory is either the engine's own or, before
     // TRX 1.10, a module a script required by its path. Which one depends on
     // the TRX the game was made for, so the scripts step decides.
-    if (ext === '.lua' || /^scripts\/[^/]+\/[^/]+\.bin$/.test(lowerPath)) {
+    if (ext === '.lua') {
         return prefix + '_loose/' + lowerPath;
     }
 
