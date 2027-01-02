@@ -22,8 +22,11 @@ import { engineVersion, madeForOriginal, names } from './engine.ts';
 import { addStartingSettings } from './settings.ts';
 import type { MappedFile } from './types.ts';
 
-/** By the release that brought them: the settings that start switched on since. */
+/** By the release that brought what they do: the settings that start switched on. */
 const LATER: readonly { since: number; group: string; keys: readonly string[] }[] = [
+    // Both only became settings in 1.12: fog measured from the eye instead of straight ahead, and no sprint through shallow water.
+    { since: 1, group: 'visuals', keys: ['enable_spherical_fog'] },
+    { since: 3, group: 'gameplay', keys: ['fix_wade_sprint'] },
     { since: 11, group: 'gameplay', keys: ['enable_swamp_sidestepping', 'enable_monkey_bar_shimmy_turn', 'fix_breakable_wall_clip'] },
     { since: 11, group: 'audio', keys: ['fix_sliding_sfx'] },
     { since: 11, group: 'visuals', keys: ['enable_photo_mode_collision'] },
@@ -37,6 +40,8 @@ export const LATER_DEFAULTS: ReadonlySet<string> = new Set(LATER.flatMap(({ keys
 
 /** A build between two releases, such as TRX 1.10.2-304-g1f5f941, which may know some of what the next one brought. */
 const BETWEEN = /^TRX\s.*-\d+-g[0-9a-f]+/i;
+
+const listed = (parts: string[]): string => parts.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 /**
  * Switches off what TRX learned to do by itself after the release a game was
@@ -54,5 +59,5 @@ export function keepReleaseDefaults(files: MappedFile[], modDir: string, upload:
         if (addStartingSettings(files, modDir, later.group, Object.fromEntries(keys.map((key) => [key, false])))) since.add(later.since);
     }
     if (since.size === 0) return [];
-    return [`Starts without what TRX does by itself only since ${[...since].sort().map((one) => `1.${one}`).join(' and ')}, such as rain that splashes, as the game was made before. Its players may switch it on.`];
+    return [`Starts without what TRX does by itself only since ${listed([...since].sort((a, b) => a - b).map((one) => `1.${one}`))}, such as rain that splashes, as the game was made before. Its players may switch it on.`];
 }
