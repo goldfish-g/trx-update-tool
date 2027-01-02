@@ -14,10 +14,17 @@
 // picture, the controls, the language and records. The outfit they picked goes
 // into the game flow instead (wearPickedOutfit).
 //
+// What the builder switched on to test their level goes back to what TRX
+// starts with, as it slips into an archive unnoticed: the second version of
+// TRCustoms 3835 came with the speed cheat on and ran at double speed. A game
+// that means such a thing asks for it in its game flow.
+//
 // The shape of the picture and vertical sync used to go along, so there are
 // players whose settings still have the builder's. What the builder had there
 // stands in games/<mod>/device_settings.json5, for whoever plays the game to
 // take it back from them.
+//
+// The speed cheat used to go along too, and stands there as well.
 //
 // Builders also make presets of their own, the sets of settings a player
 // applies at once from the settings menu (cfg/presets/*.json5): True PS1, say.
@@ -40,6 +47,16 @@ export const DEVICE_SETTINGS = 'device_settings.json5';
 
 /** Settings that have to fit the player's screen, and what TRX starts with there. */
 const DEVICE: Record<string, unknown> = { aspect_mode: 'any', enable_vsync: true };
+
+/**
+ * What a builder switches on to test their level, and what TRX starts with
+ * there. The speed cheat runs the whole game faster, its clock too, and
+ * nothing can hurt Lara while she is invulnerable: neither is how a game
+ * looks or plays, and a player does not know where it comes from.
+ * trx-suite puts right what is installed already, by the same list
+ * (src/engine/settings.ts).
+ */
+const TESTING: Record<string, unknown> = { turbo_speed: 0, enable_invulnerability: false };
 
 /** Settings of the builder's machine and person, not of the game. */
 const PERSONAL = new Set([
@@ -86,7 +103,7 @@ export function startingSettings(text: string, gameVersion: number): AnyObj | nu
     const kept: AnyObj = {};
     for (const [key, value] of Object.entries(settings)) {
         if (PERSONAL.has(key) || PERSONAL_PATTERN.test(key) || key in DEVICE) continue;
-        kept[key] = value;
+        kept[key] = key in TESTING ? TESTING[key] : value;
     }
     renewSettings(kept, { gameVersion, text });
     renameSettingKeys(kept);
@@ -96,10 +113,10 @@ export function startingSettings(text: string, gameVersion: number): AnyObj | nu
     return Object.keys(kept).length > 0 ? kept : null;
 }
 
-/** What the builder had set for their own screen, where TRX starts with something else, or null. */
+/** What the builder had set for their own screen and for testing, where TRX starts with something else, or null. */
 function deviceSettings(text: string): AnyObj | null {
     const settings = parseSettings(text) ?? {};
-    const own = Object.entries(DEVICE).filter(([key, usual]) => key in settings && settings[key] !== usual);
+    const own = Object.entries({ ...DEVICE, ...TESTING }).filter(([key, usual]) => key in settings && settings[key] !== usual);
     return own.length > 0 ? Object.fromEntries(own.map(([key]) => [key, settings[key]])) : null;
 }
 
@@ -119,7 +136,10 @@ export function keepStartingSettings(files: MappedFile[], modDir: string, gameVe
             if (existing) existing.data = data;
             else files.push({ path, data });
         }
-        return [`Kept the settings the game came with (cfg/${DISPLAY[name] ?? name}), such as how it draws and sounds, for its players to start from, without the builder's screen, controls and language.`];
+        const notes = [`Kept the settings the game came with (cfg/${DISPLAY[name] ?? name}), such as how it draws and sounds, for its players to start from, without the builder's screen, controls and language.`];
+        const tested = Object.keys(deviceSettings(text) ?? {}).filter((key) => key in TESTING);
+        if (tested.length > 0) notes.push(`Switched off what the builder had left on from testing: ${tested.join(', ')}.`);
+        return notes;
     }
     return [];
 }
