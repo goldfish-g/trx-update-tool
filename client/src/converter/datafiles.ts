@@ -424,6 +424,15 @@ function migrateGameflow(
         ...(isObject(gameflow.title) ? [gameflow.title] : []),
     ];
 
+    // Up to TRX 1.10 a fog color the game names went before the see-through
+    // fog of the settings. Since 1.11 that is asked for first, so the game
+    // says no to it itself.
+    if (release < 11 && gameflow.fog_transparency === undefined) {
+        for (const node of [gameflow, ...entries]) {
+            if (node.fog_color !== undefined) node.fog_transparency ??= false;
+        }
+    }
+
     const classic = `tr${gameVersion}_classic`;
     const globalCold = gameflow.cold_water === true;
     delete gameflow.cold_water;

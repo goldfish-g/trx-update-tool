@@ -87,16 +87,21 @@ export function hasNewerTR2Main(upload: readonly MappedFile[]): boolean {
 const ENGINE_EXE = /(?:^|\/)(?:trx|tr[123]x|tomb[123]main)\.exe$/i;
 
 /**
- * The version of the engine's executable, or else of the first executable
- * among the files that states one.
+ * The engine's executable and the version it states, or else the first
+ * executable among the files that states one.
  */
-export function archiveEngine(entries: readonly MappedFile[]): string | null {
+export function engineVersion(entries: readonly MappedFile[]): { program: MappedFile; version: string } | null {
     const exes = entries.filter((entry) => entry.path.toLowerCase().endsWith('.exe'));
     for (const entry of [...exes.filter((e) => ENGINE_EXE.test(e.path)), ...exes.filter((e) => !ENGINE_EXE.test(e.path))]) {
         const version = executableVersion(entry.data);
-        if (version !== null) return version;
+        if (version !== null) return { program: entry, version };
     }
     return null;
+}
+
+/** The version the engine's executable states. */
+export function archiveEngine(entries: readonly MappedFile[]): string | null {
+    return engineVersion(entries)?.version ?? null;
 }
 
 /** The version the file classifier found, from the game's directory. */
