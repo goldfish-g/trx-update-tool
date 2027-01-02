@@ -283,7 +283,7 @@ function classifyFile(lowerPath: string, _originalRelPath: string, modId: string
     // Lua outside a game directory is either the engine's own or, before
     // TRX 1.10, a module a script required by its path. Which one depends on
     // the TRX the game was made for, so the scripts step decides.
-    if (ext === '.lua') {
+    if (ext === '.lua' || /^scripts\/[^/]+\/[^/]+\.bin$/.test(lowerPath)) {
         return prefix + '_loose/' + lowerPath;
     }
 
@@ -383,7 +383,8 @@ function engineCfgPath(lowerPath: string, modId: string): string | null {
     return match[1] === 'outfits' ? prefix + 'outfits.json5' : prefix + 'settings/' + match[1] + '.json5';
 }
 
-function relativePath(rawPath: string, root: string): string {
+/** A path in an archive, from the directory of its game. */
+export function relativePath(rawPath: string, root: string): string {
     let relPath = rawPath;
     if (root && relPath.toLowerCase().indexOf(root.toLowerCase()) === 0) {
         relPath = relPath.substring(root.length);

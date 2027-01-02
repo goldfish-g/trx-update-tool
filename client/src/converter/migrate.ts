@@ -40,6 +40,7 @@ import { LEGACY_MARKER, type WaysOn } from './legacy.ts';
 import { nameTracks, splitCdAudio } from './cdaudio.ts';
 import { MUSIC_NOTE } from './gameflow.ts';
 import { keepNearLimit } from './nearlimit.ts';
+import { takeOwnScripts } from './ownscripts.ts';
 import { keepObjectLight } from './objectlight.ts';
 import { namePlainObjects } from './plainobjects.ts';
 import { paintSolidFaces } from './paintfaces.ts';
@@ -120,7 +121,9 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     if (base.lostArtifact) notes.push('Made for The Lost Artifact, which it keeps apart from Tomb Raider III.');
     const stockScripts = await settleStockScripts(files, options.modDir, options.gameVersion, guess.release);
     notes.push(...stockScripts.notes);
-    const scripts = migrateScripts(stockScripts.files, options.modDir, options.gameVersion, guess.release, base.gameScript, stockScripts.current);
+    const ownScripts = await takeOwnScripts(stockScripts.files, options.modDir, guess.release, options.upload);
+    notes.push(...ownScripts.notes);
+    const scripts = migrateScripts(ownScripts.files, options.modDir, options.gameVersion, guess.release, base.gameScript, stockScripts.current, ownScripts.startup);
     notes.push(...scripts.notes);
     notes.push(...await migrateOutfits(scripts.files, options.modDir, guess.release, options.gameVersion));
     const conditions = gameConditions(scripts.files, options.modDir, options.gameVersion, options.upload);

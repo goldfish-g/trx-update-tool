@@ -47,7 +47,11 @@ function withUnixLineEnds(data: Uint8Array): Uint8Array | null {
 
 /** Whether a file is one TRX shipped under its name, unchanged. */
 export async function isStock(file: MappedFile): Promise<boolean> {
-    const known = STOCK_BLOBS[baseName(file.path)];
+    return isOneOf(file, STOCK_BLOBS[baseName(file.path)]);
+}
+
+/** Whether a file is one of those with these blob ids, whatever line ends an editor gave it. */
+export async function isOneOf(file: MappedFile, known: readonly string[] | undefined): Promise<boolean> {
     if (!known) return false;
     if (known.includes(await blobId(file.data))) return true;
     const unix = file.path.toLowerCase().endsWith('.bin') ? null : withUnixLineEnds(file.data);
