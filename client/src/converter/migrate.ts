@@ -19,6 +19,7 @@ import { keepPlainColours } from './colours.ts';
 import { closeAfterLastLevel } from './ending.ts';
 import { keepEndPictures } from './endpictures.ts';
 import { madeForOriginal } from './engine.ts';
+import { keepReleaseDefaults } from './laterdefaults.ts';
 import { foldFaces } from './faces.ts';
 import { rebuildFonts } from './font.ts';
 import { addMissingFrames } from './frames.ts';
@@ -134,6 +135,7 @@ export async function migrateToCurrentTRX(files: MappedFile[], options: Migratio
     notes.push(...blackenSkies(data.files, options.modDir, options.gameVersion, options.upload));
     notes.push(...keepWeather(data.files, options.modDir, conditions));
     notes.push(...keepAuthorSettings(data.files, options.modDir, options.gameVersion, options.upload));
+    notes.push(...keepReleaseDefaults(data.files, options.modDir, options.upload, guess.release));
     notes.push(...keepNearLimit(data.files, options.modDir, options.gameVersion, options.upload));
     const presets = await keepOwnPresets(data.files, options.modDir, options.gameVersion);
     notes.push(...presets.notes);
