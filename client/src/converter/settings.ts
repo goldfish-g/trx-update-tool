@@ -50,13 +50,11 @@ const DEVICE: Record<string, unknown> = { aspect_mode: 'any', enable_vsync: true
 
 /**
  * What a builder switches on to test their level, and what TRX starts with
- * there. The speed cheat runs the whole game faster, its clock too, and
- * nothing can hurt Lara while she is invulnerable: neither is how a game
- * looks or plays, and a player does not know where it comes from.
- * trx-suite puts right what is installed already, by the same list
- * (src/engine/settings.ts).
+ * there. The speed cheat runs the whole game faster, its clock too, and a
+ * player does not know where that comes from. trx-suite puts right what is
+ * installed already, by the same list (src/engine/settings.ts).
  */
-const TESTING: Record<string, unknown> = { turbo_speed: 0, enable_invulnerability: false };
+const TESTING: Record<string, unknown> = { turbo_speed: 0 };
 
 /** Settings of the builder's machine and person, not of the game. */
 const PERSONAL = new Set([
