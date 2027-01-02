@@ -22,7 +22,13 @@ const STOCK = /(^|\/)(injections\/[^/]+\.bin|catalog_[a-z_]+\.csv|weapons\.json5
 // development builds too (TRX 1.10.2-304-g1f5f941, say) and ship the files
 // those had. Branches, tags and remotes, but no stash.
 const blobs = {};
+// What lies in scripts/ and modules/ beside the program, by its path: a file there
+// that is none of these is the builder's (ownscripts.ts).
+const BESIDE = /^data\/trx\/ship\/((?:scripts|modules)\/.+\.lua)$/;
+const beside = {};
 const add = (blob, path) => {
+    const own = BESIDE.exec(path);
+    if (own && !/^0+$/.test(blob)) (beside[own[1].toLowerCase()] ??= new Set()).add(blob.slice(0, 16));
     if (!STOCK.test(path) || /^0+$/.test(blob)) return;
     const name = path.split('/').pop().toLowerCase();
     // Sixteen hex digits tell the few thousand versions apart.
@@ -98,6 +104,11 @@ const lines = [
     '/** Git blob ids, cut to 16 hex digits, of the files TRX has shipped, by name. */',
     'export const STOCK_BLOBS: Record<string, string[]> = {',
     ...Object.keys(blobs).sort().map((n) => `    ${JSON.stringify(n)}: ${JSON.stringify([...blobs[n]].sort())},`),
+    '};',
+    '',
+    '/** The same of the scripts and modules TRX has shipped beside its program, by their path. */',
+    'export const STOCK_BESIDE: Record<string, string[]> = {',
+    ...Object.keys(beside).sort().map((n) => `    ${JSON.stringify(n)}: ${JSON.stringify([...beside[n]].sort())},`),
     '};',
     '',
     '/** TRX 1.3 string ids, by the path the current strings give their text. */',

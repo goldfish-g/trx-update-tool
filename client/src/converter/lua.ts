@@ -21,6 +21,9 @@ export const CURRENT_RELEASE = 13;
 // Reading Lua
 // ---------------------------------------------------------------------------
 
+/** The module of a game that runs what its builder kept beside TRX (ownscripts.ts). */
+export const STARTUP_MODULE = 'trx_startup';
+
 export type TokenKind = 'name' | 'number' | 'string' | 'long_string' | 'comment' | 'op' | 'space';
 
 export type Token = {
@@ -416,6 +419,7 @@ export function migrateScripts(
     release: number | null,
     baseGameScript: string,
     current: ReadonlySet<string> = new Set(),
+    startup = false,
 ): ScriptMigration {
     const prefix = `games/${modDir}/`;
     const loose = prefix + '_loose/';
@@ -505,6 +509,13 @@ export function migrateScripts(
     if (ownGameScript === null && byPath.has(gameScriptPath)) {
         ownGameScript = decoder.decode(byPath.get(gameScriptPath)!.data);
     }
+    // What its builder kept beside TRX runs first (ownscripts.ts). A game
+    // without a script of its own has the one TRX ships run after it.
+    if (startup) {
+        const first = `require(trx.mod.current.name .. ".${STARTUP_MODULE}"); `;
+        ownGameScript = first + (ownGameScript ?? (effective < 12 ? '' : '\n' + baseGameScript));
+        byPath.set(gameScriptPath, { path: gameScriptPath, data: encoder.encode(ownGameScript) });
+    }
 
     if (effective >= CURRENT_RELEASE) {
         return { files: [...byPath.values()], notes };
@@ -570,9 +581,6 @@ export function migrateScripts(
  * TRX 1.10 to 1.12 also ran a level's script, and the game script, from the
  * engine's data/scripts/ where the game had none of its own: those of a game
  * made for them join its own first.
- * TRX 1.11 runs every script in the scripts/ beside the program as it starts.
- * A builder can keep the game script there, with lines of their own: the heavy
- * snow in the second version of TRCustoms 3835 is one.
  */
 export async function settleStockScripts(
     files: MappedFile[], modDir: string, gameVersion: number, release: number | null,
@@ -588,11 +596,6 @@ export async function settleStockScripts(
             taken.add(prefix + script[1]);
             return { path: prefix + script[1], data: f.data };
         });
-        const beside = loose + 'scripts/_game.lua';
-        const changed = all.find((f) => f.path === beside);
-        if (changed !== undefined && !taken.has(prefix + '_game.lua') && !await isStock(changed)) {
-            all = all.map((f) => (f === changed ? { path: prefix + '_game.lua', data: f.data } : f));
-        }
     }
     const candidates = all.filter((f) => f.path.startsWith(prefix) && /^[^/]+\.lua$/.test(f.path.slice(prefix.length)));
     const current = new Set<string>();

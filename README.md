@@ -23,6 +23,7 @@ Upload a ZIP of your custom level data, and the converter will produce a ready-t
 - Detects multi-language audio (remastered releases) and lets you pick one
 - Reads ZIP archives whose entries 7-Zip compressed with LZMA
 - Brings levels made for an older TRX up to date with the renames in TRX's migration guide, and lists what still needs porting by hand
+- Takes along the scripts and modules a builder added beside TRX's program, which the game then runs before its own script (`ownscripts.ts`)
 
 ## Tech stack
 
@@ -110,9 +111,10 @@ new release with all of TRX's tags:
   ```
 - `client/src/converter/history.generated.ts` comes from TRX's git history:
   the git blob ids of every injection, catalog, weapons and ring file TRX has
-  shipped, so an unchanged copy in a game can be told from one its builder
-  changed, and the string ids of TRX 1.3 with the paths that hold their text
-  now. Regenerate it from a TRX checkout with its tags:
+  shipped, and of the scripts and modules beside its program, so an unchanged
+  copy in a game can be told from one its builder changed or added, and the
+  string ids of TRX 1.3 with the paths that hold their text now. Regenerate it
+  from a TRX checkout with its tags:
 
   ```bash
   node scripts/extract-history.mjs ../TRX
@@ -151,6 +153,12 @@ new release with all of TRX's tags:
   ```
 - `CURRENT_RELEASE` in `client/src/converter/lua.ts` is the TRX 1.x release a
   game counts as made for when nothing tells. Raise it with every release.
+- `client/src/converter/laterdefaults.ts` lists the settings TRX starts with
+  switched on for something an older release did not do. A game starts with
+  those switched off that are newer than the TRX it was made with. With every
+  release look at what is new in TRX's `src/trx/config/map.def` and starts as
+  `true`, and in its history whether "off" is what TRX did before: some only
+  make a choice of what it always did.
 - `client/src/converter/lua/trx_compat.lua` lets a script written for an older
   TRX run on the current one. The converter tells which TRX a game was made
   for from the version its executable states, or else from what its scripts
@@ -167,6 +175,30 @@ new release with all of TRX's tags:
   from the original data gets every rule, and a TRX game the ones its release
   still had. When TRX moves another such rule out of the engine, add it there
   with the release that moved it.
+
+## What a game made with TRX can bring and the converter leaves out
+
+No level is known that shows any of these. Each waits for one.
+
+- Changed shaders (`cfg/shaders/`). They are written for a PC and would have to
+  be rewritten for a browser.
+- Films, music and speech in folders for a spoken language (since 1.12), where
+  they lie outside the game's own folder. One file of each name is left.
+- Files a script writes itself (since 1.11). Nobody has looked whether the
+  browser keeps them.
+- More than one game of the builder's own in one archive. The one with the most
+  levels is taken.
+- The lists of object families, links and combinations and the look of the
+  interface (`object_families.json5`, `object_links.json5`,
+  `object_combos.json5`, `ui.json5`) in `cfg/`. In the game's own folder they
+  are taken as they are, so one made for 1.11 hides what later releases added.
+- Pictures that end in `.jpeg`, outside the game's own folder.
+- Changes to TRX's own scripts and modules beside its program, unless a script
+  of the builder's asks for the module. TRX runs its own. The same goes for one
+  the builder took out.
+- What TRX 1.1 to 1.10 began to do by itself, such as Lara's crawling (1.3). A
+  game made before starts with it switched on, but for what
+  `laterdefaults.ts` lists.
 
 ## API
 

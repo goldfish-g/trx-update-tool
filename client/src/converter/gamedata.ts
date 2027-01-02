@@ -383,7 +383,8 @@ function engineCfgPath(lowerPath: string, modId: string): string | null {
     return match[1] === 'outfits' ? prefix + 'outfits.json5' : prefix + 'settings/' + match[1] + '.json5';
 }
 
-function relativePath(rawPath: string, root: string): string {
+/** A path in an archive, from the directory of its game. */
+export function relativePath(rawPath: string, root: string): string {
     let relPath = rawPath;
     if (root && relPath.toLowerCase().indexOf(root.toLowerCase()) === 0) {
         relPath = relPath.substring(root.length);

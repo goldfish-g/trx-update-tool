@@ -335,7 +335,7 @@ export function settleReferences(files: MappedFile[], modDir: string, gameVersio
         for (const f of files) {
             const rel = f.path.startsWith(prefix) ? f.path.slice(prefix.length) : '';
             if (/^(levels|cuts)\/[^/]+$/.test(rel)) cdTracks(f.data).forEach(add);
-            if (/\.lua$/i.test(rel) && !rel.startsWith('modules/')) {
+            if (/\.lua$/i.test(rel) && (!rel.startsWith('modules/') || /^modules\/trx_(?:common|startup)\//.test(rel))) {
                 for (const m of new TextDecoder().decode(f.data).matchAll(/music[\w.:]*\s*\(\s*(\d+)/gi)) add(Number(m[1]));
             }
         }
